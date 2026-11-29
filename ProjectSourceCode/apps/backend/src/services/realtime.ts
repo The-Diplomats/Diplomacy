@@ -1,7 +1,6 @@
-import type { Message } from '@diplomacy/contracts';
+import { gameRoom, type Message, playerRoom, type ReadinessCounts } from '@diplomacy/contracts';
 
 import type { DiplomacySocketServer } from '../socket.js';
-import { gameRoom, playerRoom } from '../sockets/game-rooms.js';
 import { sessionRoom } from '../sockets/session-rooms.js';
 
 let io: DiplomacySocketServer | undefined;
@@ -18,9 +17,16 @@ export function sendPrivateMessage(message: Message): void {
   if (message.toPlayerId === null) {
     return;
   }
-  io?.to(playerRoom(message.fromPlayerId))
-    .to(playerRoom(message.toPlayerId))
+  io?.to(playerRoom(message.gameId, message.fromPlayerId))
+    .to(playerRoom(message.gameId, message.toPlayerId))
     .emit('message:dm', message);
+}
+
+export function broadcastReadiness(
+  event: 'ready:changed' | 'skip-grace:changed',
+  counts: ReadinessCounts,
+): void {
+  io?.to(gameRoom(counts.gameId)).emit(event, counts);
 }
 
 export function disconnectSession(sessionId: string): void {

@@ -67,6 +67,15 @@ messagesRouter.post(
         detail: 'Message cannot be empty.',
       });
     }
+    // Postgres text can't store a NUL character; without this check the insert fails with a 500.
+    if (text.includes('\u0000')) {
+      return res.status(400).json({
+        type: 'about:blank',
+        title: 'Bad Request',
+        status: 400,
+        detail: 'Message contains an invalid character.',
+      });
+    }
 
     const message = await db.messages.create({
       gameId: req.params.gameId,
@@ -206,6 +215,15 @@ messagesRouter.post(
         title: 'Bad Request',
         status: 400,
         detail: 'Message cannot be empty.',
+      });
+    }
+    // Postgres text can't store a NUL character; without this check the insert fails with a 500.
+    if (text.includes('\u0000')) {
+      return res.status(400).json({
+        type: 'about:blank',
+        title: 'Bad Request',
+        status: 400,
+        detail: 'Message contains an invalid character.',
       });
     }
 

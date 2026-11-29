@@ -1,17 +1,11 @@
+import { gameRoom, playerRoom } from '@diplomacy/contracts';
+
 import { logger } from '../log.js';
 import { db } from '../services/db.js';
 import { type DiplomacySocketServer } from '../socket.js';
 import { reloadSession, type SessionRequest } from './session-rooms.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function gameRoom(gameId: string): string {
-  return `game:${gameId}`;
-}
-
-export function playerRoom(playerId: string): string {
-  return `player:${playerId}`;
-}
 
 export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
   io.on('connection', (socket) => {
@@ -38,7 +32,9 @@ export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
           ack({ ok: false });
           return;
         }
-        await socket.join([gameRoom(gameId), playerRoom(player.id)]);
+        // The stored id, not the client's spelling: Postgres matches an uppercase UUID, but events
+        // are sent to rooms built from the lowercase id it returns.
+        await socket.join([gameRoom(player.gameId), playerRoom(player.gameId, player.id)]);
         ack({ ok: true });
       } catch (err) {
         logger.error({ err, gameId }, 'game:join failed');

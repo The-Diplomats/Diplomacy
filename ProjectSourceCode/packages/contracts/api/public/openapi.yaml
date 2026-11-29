@@ -81,6 +81,8 @@ paths:
     $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current'
   /games/{gameId}/phases/current/orders:
     $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1orders'
+  /games/{gameId}/phases/current/legal-orders:
+    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1legal-orders'
   /games/{gameId}/phases/current/ready:
     $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1ready'
   /games/{gameId}/phases/current/skip-grace:
