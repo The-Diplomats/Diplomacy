@@ -37,7 +37,11 @@ export function createTestApp(): TestApp {
 export function httpsClient(instance: TestApp) {
   let cookie: string | undefined;
 
-  const request = async (method: 'get' | 'post', path: string, body?: object) => {
+  const request = async (
+    method: 'get' | 'post' | 'put' | 'delete',
+    path: string,
+    body?: object,
+  ) => {
     let req = supertest(instance)[method](path).set('X-Forwarded-Proto', 'https');
     if (cookie) {
       req = req.set('Cookie', cookie);
@@ -55,6 +59,8 @@ export function httpsClient(instance: TestApp) {
   return {
     get: (path: string) => request('get', path),
     post: (path: string, body?: object) => request('post', path, body),
+    put: (path: string, body?: object) => request('put', path, body),
+    delete: (path: string) => request('delete', path),
   };
 }
 

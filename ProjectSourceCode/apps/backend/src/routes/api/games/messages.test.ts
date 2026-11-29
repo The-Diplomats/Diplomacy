@@ -121,6 +121,20 @@ describe('POST /games/:gameId/messages', () => {
     expect(res.status).toBe(400);
   });
 
+  test('rejects a NUL character, in public messages and DMs', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    const playerId = await seatPlayer(gameId, user.userId);
+
+    const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: 'a\u0000b' });
+    const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
+      text: 'a\u0000b',
+    });
+
+    expect(publicRes.status).toBe(400);
+    expect(dmRes.status).toBe(400);
+  });
+
   test('reject a message post if sender is in the body (reject attempted impersonation)', async () => {
     const gameId = await createTestGame();
     const user = await signedInUser();

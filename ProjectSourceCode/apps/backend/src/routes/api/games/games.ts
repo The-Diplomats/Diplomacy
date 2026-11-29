@@ -15,25 +15,13 @@ import { type Request, type Response, Router } from 'express';
 import { decodeCursor, encodeCursor } from '../../../games/cursor.js';
 import { generateInviteCode, normalizeInviteCode } from '../../../games/invite-code.js';
 import { MAX_PLAYERS, minimumHumans, startGame } from '../../../games/start.js';
+import { type Failure, problem } from '../../../http/problem.js';
 import type { Game } from '../../../repositories/games.js';
 import { db, withTransaction } from '../../../services/db.js';
 import { toPlayer } from './players.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const INVITE_CODE_ATTEMPTS = 3;
-
-const TITLES: Readonly<Record<number, string>> = {
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  404: 'Not Found',
-  409: 'Conflict',
-};
-
-interface Failure {
-  readonly status: 400 | 403 | 404 | 409;
-  readonly detail: string;
-}
 
 export const gamesRouter = Router();
 
@@ -236,12 +224,6 @@ gamesRouter.post(
     return res.json(await gameDetail(game, user.id));
   },
 );
-
-function problem<Body>(res: Response<Body | ProblemDetails>, status: number, detail: string) {
-  return res
-    .status(status)
-    .json({ type: 'about:blank', title: TITLES[status] ?? 'Error', status, detail });
-}
 
 function toGame(game: Game, playerCount: number, isMember: boolean): GameBody {
   return {

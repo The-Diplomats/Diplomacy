@@ -17,6 +17,9 @@ export interface PlayerRepository {
   /** Gives a seated player their power when the game starts. */
   assignPower(playerId: string, power: Power): Promise<void>;
 
+  /** Clears the player's missed-phase count; any order submission counts as activity. */
+  resetAfkCounter(playerId: string): Promise<void>;
+
   /** Lists every seat in a game, in the order players joined. */
   findByGame(gameId: string): Promise<PlayerSeat[]>;
 
@@ -44,6 +47,10 @@ export function createPlayerRepository(db: DbExecutor): PlayerRepository {
 
     async assignPower(playerId, power) {
       await db.update(players).set({ power }).where(eq(players.id, playerId));
+    },
+
+    async resetAfkCounter(playerId) {
+      await db.update(players).set({ afkCounter: 0 }).where(eq(players.id, playerId));
     },
 
     async findByGame(gameId) {

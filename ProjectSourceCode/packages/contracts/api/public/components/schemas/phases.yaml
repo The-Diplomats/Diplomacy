@@ -472,6 +472,54 @@ SubmitOrdersRequest:
   required:
     - orders
 
+LegalOrderList:
+  type: object
+  additionalProperties: false
+  properties:
+    orders:
+      type: array
+      items:
+        $ref: '#/OrderInput'
+  required:
+    - orders
+
+OrderProblem:
+  type: object
+  additionalProperties: false
+  properties:
+    index:
+      type: integer
+      minimum: 0
+      description: Position of the rejected order in the submitted list.
+    reason:
+      type: string
+  required:
+    - index
+    - reason
+
+OrderRejection:
+  type: object
+  additionalProperties: false
+  description: RFC 7807 problem details plus one entry per rejected order.
+  properties:
+    type:
+      type: string
+      format: uri-reference
+      default: about:blank
+    title:
+      type: string
+    status:
+      type: integer
+    detail:
+      type: string
+    problems:
+      type: array
+      items:
+        $ref: '#/OrderProblem'
+  required:
+    - title
+    - problems
+
 ReadinessStatus:
   type: object
   additionalProperties: false
