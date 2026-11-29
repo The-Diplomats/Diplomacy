@@ -2,7 +2,7 @@
   "name": "@diplomacy/queues",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared BullMQ queue definitions and typed job payloads",
+  "description": "Shared BullMQ queue definitions, typed job payloads and the phase scheduler",
   "type": "module",
   "exports": {
     ".": {
@@ -19,15 +19,18 @@
     "build": "tsc -b",
     "build:watch": "tsc -b --watch",
     "typecheck": "tsc -b --noEmit",
+    "test": "vitest --run",
     "clean": "rm -rf dist",
     "prepare": "pnpm run build"
   },
   "dependencies": {
+    "@diplomacy/adjudicator": "workspace:^",
     "bullmq": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@diplomacy/contracts": "workspace:^",
-    "@diplomacy/game-types": "workspace:^"
+    "@diplomacy/game-types": "workspace:^",
+    "vitest": "catalog:"
   }
 }

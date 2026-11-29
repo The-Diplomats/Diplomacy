@@ -1,5 +1,5 @@
 import { type DbExecutor, type PhaseInsert, type PhaseRow, phases } from '@diplomacy/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 export type Phase = PhaseRow;
 
@@ -16,6 +16,9 @@ export interface PhaseRepository {
    * readiness changes run one at a time and can't interleave with resolving the phase.
    */
   lockCurrent(gameId: string): Promise<Phase | null>;
+
+  /** Increments the phase's scheduler generation and returns the new value. */
+  bumpSchedulerGen(phaseId: string): Promise<number>;
 }
 
 export function createPhaseRepository(db: DbExecutor): PhaseRepository {
@@ -43,6 +46,18 @@ export function createPhaseRepository(db: DbExecutor): PhaseRepository {
         .where(and(eq(phases.gameId, gameId), isNull(phases.resolvedAt)))
         .for('update');
       return row ?? null;
+    },
+
+    async bumpSchedulerGen(phaseId) {
+      const [row] = await db
+        .update(phases)
+        .set({ schedulerGen: sql`${phases.schedulerGen} + 1` })
+        .where(eq(phases.id, phaseId))
+        .returning({ schedulerGen: phases.schedulerGen });
+      if (!row) {
+        throw new Error(`No phase ${phaseId} to reschedule`);
+      }
+      return row.schedulerGen;
     },
   };
 }

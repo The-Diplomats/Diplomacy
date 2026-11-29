@@ -16,6 +16,7 @@ COPY packages/game-types/package.json ./packages/game-types/
 COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/adjudicator/package.json ./packages/adjudicator/
 COPY packages/db/package.json ./packages/db/
+COPY packages/queues/package.json ./packages/queues/
 COPY apps/backend/package.json ./apps/backend/
 RUN pnpm install --frozen-lockfile --filter backend... --ignore-scripts
 

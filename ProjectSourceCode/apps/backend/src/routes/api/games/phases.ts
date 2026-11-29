@@ -16,20 +16,22 @@ import type {
   SubmitOrdersRequest,
 } from '@diplomacy/contracts';
 import type { BoardState } from '@diplomacy/game-types';
-import { type Request, type Response, Router } from 'express';
-
 import {
   isGraceActive,
+  planClockChange,
   readinessCounts,
   readinessStatusFor,
   type ReadinessSummary,
   summarizeReadiness,
-} from '../../../games/readiness.js';
+} from '@diplomacy/queues';
+import { type Request, type Response, Router } from 'express';
+
 import { type Failure, problem } from '../../../http/problem.js';
 import type { SavedOrder } from '../../../repositories/orders.js';
 import type { Phase } from '../../../repositories/phases.js';
 import type { PlayerSeat } from '../../../repositories/players.js';
 import { db, type TransactionDb, withTransaction } from '../../../services/db.js';
+import { applyClockChange, type PendingClockChange } from '../../../services/phase-clock.js';
 import { broadcastReadiness } from '../../../services/realtime.js';
 
 // Games in progress are invisible to non-members, so they get the same 404 as a missing game.
@@ -42,11 +44,21 @@ type OrdersOutcome =
   | { kind: 'failure'; failure: Failure }
   | { kind: 'rejected'; problems: OrderProblem[] }
   // `withdrawn` holds the counts after the save un-readied the caller, or null if they weren't ready.
-  | { kind: 'saved'; saved: SavedOrder[]; withdrawn: ReadinessSummary | null };
+  | {
+      kind: 'saved';
+      saved: SavedOrder[];
+      withdrawn: ReadinessSummary | null;
+      clock: PendingClockChange | null;
+    };
 
 type ReadinessOutcome =
   | { kind: 'failure'; failure: Failure }
-  | { kind: 'changed'; seat: PlayerSeat; after: ReadinessSummary };
+  | {
+      kind: 'changed';
+      seat: PlayerSeat;
+      after: ReadinessSummary;
+      clock: PendingClockChange | null;
+    };
 
 export const phasesRouter = Router();
 
@@ -138,13 +150,14 @@ phasesRouter.put(
       });
       await transaction.players.resetAfkCounter(seat.id);
       // Ready means "done with these orders", so changing them withdraws it.
-      const rows = await transaction.phaseReadiness.listByPhase(phase.id);
-      const wasReady = rows.some((row) => row.playerId === seat.id && row.isReady);
-      if (!wasReady) {
-        return { kind: 'saved', saved, withdrawn: null };
+      const before = await currentSummary(transaction, phase);
+      if (!before.ready.has(seat.id)) {
+        return { kind: 'saved', saved, withdrawn: null, clock: null };
       }
       await withdrawReady(transaction, { gameId, phaseId: phase.id, playerId: seat.id });
-      return { kind: 'saved', saved, withdrawn: await currentSummary(transaction, phase) };
+      const after = await currentSummary(transaction, phase);
+      const clock = await planClock(transaction, phase, before, after);
+      return { kind: 'saved', saved, withdrawn: after, clock };
     });
 
     if (outcome.kind === 'failure') {
@@ -161,6 +174,9 @@ phasesRouter.put(
     }
     if (outcome.withdrawn) {
       broadcastReadiness('ready:changed', readinessCounts(outcome.withdrawn));
+    }
+    if (outcome.clock) {
+      await applyClockChange(outcome.clock);
     }
     return res.json(outcome.saved.map(toOrderBody));
   },
@@ -296,21 +312,43 @@ async function changeReadiness(
     if (!seat || !phase) {
       return { kind: 'failure', failure: seat ? NO_PHASE : NOT_FOUND };
     }
-    const failure = await change(transaction, {
-      seat,
-      summary: await currentSummary(transaction, phase),
-    });
+    const before = await currentSummary(transaction, phase);
+    const failure = await change(transaction, { seat, summary: before });
     if (failure) {
       return { kind: 'failure', failure };
     }
     // Counted under the phase lock, so the broadcast is exactly the state this change produced.
-    return { kind: 'changed', seat, after: await currentSummary(transaction, phase) };
+    const after = await currentSummary(transaction, phase);
+    const clock = await planClock(transaction, phase, before, after);
+    return { kind: 'changed', seat, after, clock };
   });
   if (outcome.kind === 'failure') {
     return problem(res, outcome.failure.status, outcome.failure.detail);
   }
   broadcastReadiness(event, readinessCounts(outcome.after));
+  if (outcome.clock) {
+    await applyClockChange(outcome.clock);
+  }
   return res.json(readinessStatusFor(outcome.after, outcome.seat.id));
+}
+
+/**
+ * Decides, under the phase lock, whether this change flips the armed resolve trigger. If it does,
+ * the scheduler generation moves on in the same transaction, so any job queued for the old
+ * generation is ignored even if removing it fails.
+ */
+async function planClock(
+  transaction: TransactionDb,
+  phase: Phase,
+  before: ReadinessSummary,
+  after: ReadinessSummary,
+): Promise<PendingClockChange | null> {
+  const change = planClockChange(before, after);
+  if (!change) {
+    return null;
+  }
+  const nextGen = await transaction.phases.bumpSchedulerGen(phase.id);
+  return { phase, change, previousGen: phase.schedulerGen, nextGen };
 }
 
 interface ReadinessKey {

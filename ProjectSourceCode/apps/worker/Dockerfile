@@ -12,6 +12,7 @@ WORKDIR /app
 # then install only worker + its transitive workspace deps.
 FROM base AS deps
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY packages/adjudicator/package.json ./packages/adjudicator/
 COPY packages/ai/package.json ./packages/ai/
 COPY packages/contracts/package.json ./packages/contracts/
 COPY packages/game-types/package.json ./packages/game-types/
