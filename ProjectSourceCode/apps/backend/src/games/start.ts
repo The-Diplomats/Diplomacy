@@ -4,6 +4,7 @@ import { initialBoard } from '@diplomacy/adjudicator';
 import { type Power, POWERS } from '@diplomacy/game-types';
 
 import type { Game } from '../repositories/games.js';
+import type { Phase } from '../repositories/phases.js';
 import type { PlayerSeat } from '../repositories/players.js';
 import type { TransactionDb } from '../services/db.js';
 
@@ -15,14 +16,15 @@ export function minimumHumans(game: Pick<Game, 'maxAiPowers'>): number {
 
 /**
  * Turns a forming game into an active one: random powers for the seated humans, AI seats for the
- * rest, and the Spring 1901 movement phase. Run inside the transaction that locked the game row.
+ * rest, and the Spring 1901 movement phase, which it returns so the caller can arm its deadline
+ * once the transaction commits. Run inside the transaction that locked the game row.
  */
 export async function startGame(
   transaction: TransactionDb,
   game: Game,
   seats: readonly PlayerSeat[],
   now: Date = new Date(),
-): Promise<void> {
+): Promise<Phase> {
   const powers = shuffledPowers();
   const humanPowers = powers.slice(0, seats.length);
   for (const [index, seat] of seats.entries()) {
@@ -37,7 +39,7 @@ export async function startGame(
   }
 
   const board = initialBoard();
-  await transaction.phases.create({
+  const phase = await transaction.phases.create({
     gameId: game.id,
     year: board.year,
     season: board.season,
@@ -46,6 +48,7 @@ export async function startGame(
     deadlineAt: new Date(now.getTime() + game.movementDeadlineSeconds * 1000),
   });
   await transaction.games.markActive(game.id, now);
+  return phase;
 }
 
 // Fisher-Yates with a cryptographic source, so no player can predict or bias their power.

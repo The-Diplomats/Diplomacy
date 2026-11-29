@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 
 import { createDbClient } from '@diplomacy/db';
+import { createPhaseClockQueue } from '@diplomacy/queues';
 import cors from 'cors';
 
 import { createApp } from './app.js';
@@ -13,6 +14,7 @@ import { initAccess } from './services/access.js';
 import { initDb, shutdownDb } from './services/db.js';
 import { initEmails } from './services/emails.js';
 import { initOAuth, type OAuthConfig } from './services/oauth.js';
+import { createPhaseClockConnection, initPhaseClock } from './services/phase-clock.js';
 import { initRealtime } from './services/realtime.js';
 import { createSocketServer } from './socket.js';
 
@@ -138,6 +140,14 @@ const socketServer = createSocketServer(httpServer, {
 });
 initRealtime(socketServer.io);
 
+const clockConnection = redisUrl ? createPhaseClockConnection(redisUrl) : undefined;
+clockConnection?.on('error', (err) => logger.error({ err }, 'phase clock redis error'));
+const clockQueue = clockConnection ? createPhaseClockQueue(clockConnection) : undefined;
+initPhaseClock(clockQueue);
+if (!clockQueue) {
+  logger.warn('REDIS_URL not set: phase deadlines and grace periods are not scheduled');
+}
+
 httpServer.on('error', (err) => {
   logger.error({ err, port }, 'backend failed to start');
   process.exit(1);
@@ -163,6 +173,8 @@ async function shutdown(signal: string): Promise<void> {
 
   try {
     await socketServer.close();
+    await clockQueue?.close();
+    clockConnection?.disconnect();
     await Promise.all([pool.end(), shutdownDb()]);
     clearTimeout(forceExit);
     logger.info('backend shutdown complete');

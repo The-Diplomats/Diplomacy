@@ -17,11 +17,17 @@ import { generateInviteCode, normalizeInviteCode } from '../../../games/invite-c
 import { MAX_PLAYERS, minimumHumans, startGame } from '../../../games/start.js';
 import { type Failure, problem } from '../../../http/problem.js';
 import type { Game } from '../../../repositories/games.js';
+import type { Phase } from '../../../repositories/phases.js';
 import { db, withTransaction } from '../../../services/db.js';
+import { armDeadline } from '../../../services/phase-clock.js';
 import { toPlayer } from './players.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const INVITE_CODE_ATTEMPTS = 3;
+
+// `started` is the Spring 1901 phase when this request started the game, for arming its deadline.
+type LifecycleOutcome =
+  { kind: 'failure'; failure: Failure } | { kind: 'ok'; started: Phase | null };
 
 export const gamesRouter = Router();
 
@@ -138,36 +144,38 @@ gamesRouter.post(
     const { gameId } = req.params;
     const inviteCode = req.body.inviteCode;
 
-    const failure = await withTransaction(async (transaction): Promise<Failure | null> => {
+    const outcome = await withTransaction(async (transaction): Promise<LifecycleOutcome> => {
       const game = await transaction.games.lockById(gameId);
       const codeMatches =
         inviteCode !== undefined && normalizeInviteCode(inviteCode) === game?.inviteCode;
       if (!game || (game.isPrivate && !codeMatches)) {
-        return { status: 404, detail: 'Game not found.' };
+        return refuse(404, 'Game not found.');
       }
       if (game.status !== 'forming') {
-        return { status: 409, detail: 'This game has already started.' };
+        return refuse(409, 'This game has already started.');
       }
       const seats = await transaction.players.findByGame(gameId);
       if (seats.some((seat) => seat.userId === user.id)) {
-        return { status: 409, detail: 'You are already in this game.' };
+        return refuse(409, 'You are already in this game.');
       }
       if (seats.length >= MAX_PLAYERS) {
-        return { status: 409, detail: 'This game is full.' };
+        return refuse(409, 'This game is full.');
       }
       const seat = await transaction.players.addSeat({ gameId, userId: user.id });
       if (!seat) {
-        return { status: 409, detail: 'You are already in this game.' };
+        return refuse(409, 'You are already in this game.');
       }
       // The seventh player starts the game.
       const everyone = [...seats, seat];
-      if (everyone.length === MAX_PLAYERS) {
-        await startGame(transaction, game, everyone);
-      }
-      return null;
+      const started =
+        everyone.length === MAX_PLAYERS ? await startGame(transaction, game, everyone) : null;
+      return { kind: 'ok', started };
     });
-    if (failure) {
-      return problem(res, failure.status, failure.detail);
+    if (outcome.kind === 'failure') {
+      return problem(res, outcome.failure.status, outcome.failure.detail);
+    }
+    if (outcome.started) {
+      await armDeadline(outcome.started, outcome.started.schedulerGen);
     }
 
     const game = await db.games.findById(gameId);
@@ -190,31 +198,30 @@ gamesRouter.post(
     }
     const { gameId } = req.params;
 
-    const failure = await withTransaction(async (transaction): Promise<Failure | null> => {
+    const outcome = await withTransaction(async (transaction): Promise<LifecycleOutcome> => {
       const game = await transaction.games.lockById(gameId);
       const seats = game ? await transaction.players.findByGame(gameId) : [];
       const isMember = seats.some((seat) => seat.userId === user.id);
       if (!game || (game.isPrivate && !isMember)) {
-        return { status: 404, detail: 'Game not found.' };
+        return refuse(404, 'Game not found.');
       }
       if (game.createdByUserId !== user.id) {
-        return { status: 403, detail: 'Only the player who created the game can start it.' };
+        return refuse(403, 'Only the player who created the game can start it.');
       }
       if (game.status !== 'forming') {
-        return { status: 409, detail: 'This game has already started.' };
+        return refuse(409, 'This game has already started.');
       }
       const needed = minimumHumans(game);
       if (seats.length < needed) {
-        return {
-          status: 409,
-          detail: `At least ${needed} players must join before the game can start.`,
-        };
+        return refuse(409, `At least ${needed} players must join before the game can start.`);
       }
-      await startGame(transaction, game, seats);
-      return null;
+      return { kind: 'ok', started: await startGame(transaction, game, seats) };
     });
-    if (failure) {
-      return problem(res, failure.status, failure.detail);
+    if (outcome.kind === 'failure') {
+      return problem(res, outcome.failure.status, outcome.failure.detail);
+    }
+    if (outcome.started) {
+      await armDeadline(outcome.started, outcome.started.schedulerGen);
     }
 
     const game = await db.games.findById(gameId);
@@ -244,6 +251,10 @@ async function gameDetail(game: Game, viewerId: string): Promise<GameDetail> {
   const seats = await db.players.listWithUsernamesByGame(game.id);
   const isMember = seats.some((seat) => seat.userId === viewerId);
   return { game: toGame(game, seats.length, isMember), players: seats.map(toPlayer) };
+}
+
+function refuse(status: Failure['status'], detail: string): LifecycleOutcome {
+  return { kind: 'failure', failure: { status, detail } };
 }
 
 function isUniqueViolation(error: unknown, constraint: string): boolean {
