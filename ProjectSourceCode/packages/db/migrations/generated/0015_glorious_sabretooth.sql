@@ -1,0 +1,2 @@
+CREATE INDEX "games_open_idx" ON "games" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "games"."status" = 'forming' AND "games"."is_private" = false;--> statement-breakpoint
+CREATE INDEX "players_user_idx" ON "players" USING btree ("user_id");

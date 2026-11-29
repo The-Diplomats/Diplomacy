@@ -5,7 +5,19 @@ paths:
       tags:
         - Games
       summary: List games in the lobby
+      description:
+        One page of games, newest first. `mine` lists games the user holds a seat in, in any status; `open` lists
+        public games still forming. Pass the previous page's `nextCursor` as `cursor` for the next page.
       parameters:
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - mine
+              - open
+            default: mine
         - $ref: ../components/parameters/common.yaml#/Limit
         - $ref: ../components/parameters/common.yaml#/Cursor
       responses:
@@ -15,6 +27,12 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/games.yaml#/GameList
+        '400':
+          description: Malformed cursor
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
         '401':
           description: Not authenticated
           content:

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   pgEnum,
   pgTable,
@@ -40,6 +41,10 @@ export const games = pgTable(
   },
   (table) => [
     uniqueIndex('games_invite_code_idx').on(table.inviteCode),
+    // Serves the lobby's open-games list, newest first, one page at a time.
+    index('games_open_idx')
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.status} = 'forming' AND ${table.isPrivate} = false`),
     check(
       'games_winner_only_when_finished_check',
       sql`${table.winnerPower} IS NULL OR ${table.status} = 'finished'`,

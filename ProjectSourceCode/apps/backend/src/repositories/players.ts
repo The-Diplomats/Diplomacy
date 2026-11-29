@@ -1,4 +1,4 @@
-import { type DbClient, players, users } from '@diplomacy/db';
+import { type DbExecutor, players, users } from '@diplomacy/db';
 import type { Power } from '@diplomacy/game-types';
 import { asc, eq, getTableColumns } from 'drizzle-orm';
 
@@ -14,7 +14,10 @@ export interface PlayerRepository {
     power?: Power;
   }): Promise<PlayerSeat | null>;
 
-  /** Lists every seat in a game. */
+  /** Gives a seated player their power when the game starts. */
+  assignPower(playerId: string, power: Power): Promise<void>;
+
+  /** Lists every seat in a game, in the order players joined. */
   findByGame(gameId: string): Promise<PlayerSeat[]>;
 
   /** Lists every seat in a game including the users' usernames in join order */
@@ -27,7 +30,7 @@ export interface PlayerRepository {
   findInGame(input: { gameId: string; playerId: string }): Promise<PlayerSeat | null>;
 }
 
-export function createPlayerRepository(db: DbClient): PlayerRepository {
+export function createPlayerRepository(db: DbExecutor): PlayerRepository {
   return {
     async addSeat({ gameId, userId, isAi = false, power }) {
       const [row] = await db
@@ -39,9 +42,14 @@ export function createPlayerRepository(db: DbClient): PlayerRepository {
       return row ?? null;
     },
 
+    async assignPower(playerId, power) {
+      await db.update(players).set({ power }).where(eq(players.id, playerId));
+    },
+
     async findByGame(gameId) {
       return db.query.players.findMany({
         where: (p, { eq }) => eq(p.gameId, gameId),
+        orderBy: (p, { asc }) => [asc(p.joinedAt), asc(p.id)],
       });
     },
 
@@ -51,7 +59,7 @@ export function createPlayerRepository(db: DbClient): PlayerRepository {
         .from(players)
         .leftJoin(users, eq(players.userId, users.id))
         .where(eq(players.gameId, gameId))
-        .orderBy(asc(players.joinedAt));
+        .orderBy(asc(players.joinedAt), asc(players.id));
     },
 
     async findByUserInGame({ gameId, userId }) {

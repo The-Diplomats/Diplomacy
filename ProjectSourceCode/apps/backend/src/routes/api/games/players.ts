@@ -9,7 +9,7 @@ import { type Request, type Response, Router } from 'express';
 import type { PlayerWithUsername } from '../../../repositories/players.js';
 import { db } from '../../../services/db.js';
 
-function toPlayer(row: PlayerWithUsername): Player {
+export function toPlayer(row: PlayerWithUsername): Player {
   return {
     id: row.id,
     userId: row.userId,
