@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   pgTable,
   timestamp,
@@ -40,6 +41,8 @@ export const players = pgTable(
   },
   (table) => [
     uniqueIndex('players_game_user_idx').on(table.gameId, table.userId),
+    // Serves the lobby's my-games list.
+    index('players_user_idx').on(table.userId),
     uniqueIndex('players_game_power_idx').on(table.gameId, table.power),
 
     // Allows other tables to enforce that a player belongs to the correct game.

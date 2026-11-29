@@ -480,7 +480,7 @@ Status legend: no tag = built; **(planned)** = reserved in spec but not implemen
 | Auth (OAuth) | GET    | `/auth/oauth/{provider}/callback`       | Code exchange; signs in, links by verified email, or redirects to the username step (302 to the frontend)    |
 | Auth (OAuth) | GET    | `/auth/oauth/pending`                   | Pending new-account identity awaiting a username (404 when none)                                             |
 | Auth (OAuth) | POST   | `/auth/oauth/complete`                  | Choose a username, create the verified password-less account, establish session                              |
-| Games        | GET    | `/games`                                | List games (lobby)                                                                                           |
+| Games        | GET    | `/games`                                | Lobby: `scope=mine` (my games) or `scope=open` (public games forming), keyset-paginated                     |
 | Games        | POST   | `/games`                                | Create game                                                                                                  |
 | Games        | GET    | `/games/:id`                            | Get game detail                                                                                              |
 | Games        | POST   | `/games/:id/join`                       | Join (by code or open slot)                                                                                  |
@@ -497,7 +497,9 @@ Status legend: no tag = built; **(planned)** = reserved in spec but not implemen
 | Messages     | GET    | `/games/:id/messages`                   | List messages                                                                                                |
 | Messages     | POST   | `/games/:id/messages`                   | Send message                                                                                                 |
 
-Built: every Auth and Auth (OAuth) row, and both Messages rows. The Games, Phases, Orders and Ready rows are **(planned)**: designed here but not implemented yet.
+Built: every Auth and Auth (OAuth) row, both Messages rows, and the Games rows except the draw-vote pair. The draw-vote, Phases, Orders and Ready rows are **(planned)**: designed here but not implemented yet.
+
+**Game lifecycle rules:** the creator is seated on creation; a private game gets an 8-character invite code (no look-alike characters) and is 404 to non-members, so its existence isn't confirmed without the code. A non-member sees a public game, roster included, only while it is forming (to decide whether to join); once it starts it is 404 to them too, since there is no spectator mode. Start needs the creator and at least `7 - max_ai_powers` humans (3 by default); the seventh human to join starts the game automatically. Starting assigns powers uniformly at random, fills the remaining seats with AI, and writes the Spring 1901 movement phase, all in one transaction that holds a row lock on the game, so concurrent joins and starts serialize. The lobby lists page with an opaque keyset cursor carrying the last game's exact `created_at` and id, so each page reads a bounded index range no matter how many games exist, a deleted game can't break paging, and a cursor reveals nothing about games the caller can't see.
 
 **OAuth transient state:** `state`, `nonce`, and the PKCE `code_verifier` persist on `req.session` between `/login` and `/callback` (openid-client canonical idiom). `connect-pg-simple` writes a pre-auth session row; `pruneSessionInterval` cleans the orphans.
 

@@ -287,6 +287,9 @@ importers:
 
   apps/backend:
     dependencies:
+      '@diplomacy/adjudicator':
+        specifier: workspace:^
+        version: link:../../packages/adjudicator
       '@diplomacy/contracts':
         specifier: workspace:^
         version: link:../../packages/contracts

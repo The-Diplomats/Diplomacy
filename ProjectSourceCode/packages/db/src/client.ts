@@ -15,3 +15,8 @@ export function createDbClient(connectionString: string) {
 }
 
 export type DbClient = ReturnType<typeof createDbClient>;
+
+export type DbTransaction = Parameters<Parameters<DbClient['transaction']>[0]>[0];
+
+// The pooled client or an open transaction; repositories accept either.
+export type DbExecutor = DbClient | DbTransaction;

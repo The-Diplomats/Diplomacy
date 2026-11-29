@@ -101,6 +101,10 @@ pnpm -r <script>                        # every workspace
   }
   ```
 - **No em dashes.** Use colons, periods, or restructure. Team preference.
+- **Main code first, helpers at the bottom.** After imports, module constants and types, put what the file is for
+  (routers and their handlers, exported functions, components) before the private helpers they call. Helper functions go
+  at the bottom as `function` declarations, which are hoisted, so the call sites still work. A reader sees what the file
+  does before how.
 
 ## Environment variables
 

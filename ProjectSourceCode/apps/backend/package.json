@@ -18,6 +18,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@diplomacy/adjudicator": "workspace:^",
     "@diplomacy/contracts": "workspace:^",
     "@diplomacy/db": "workspace:^",
     "@diplomacy/game-types": "workspace:^",
