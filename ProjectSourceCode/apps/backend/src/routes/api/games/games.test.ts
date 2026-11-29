@@ -291,7 +291,13 @@ describe('GET /games', () => {
       '2026-02-31 10:00:00.000001+00|00000000-0000-4000-8000-000000000000',
     ).toString('base64url');
 
+    // Postgres accepts UTC offsets only up to 15 hours.
+    const impossibleOffset = Buffer.from(
+      '2026-11-28 22:27:05+99|00000000-0000-4000-8000-000000000000',
+    ).toString('base64url');
+
     expect((await stranger.get(`/games?scope=open&cursor=${hidden.id}`)).status).toBe(400);
     expect((await stranger.get(`/games?scope=open&cursor=${impossibleDate}`)).status).toBe(400);
+    expect((await stranger.get(`/games?scope=open&cursor=${impossibleOffset}`)).status).toBe(400);
   });
 });

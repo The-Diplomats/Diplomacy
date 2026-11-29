@@ -2,9 +2,10 @@ import type { GamePosition } from '../repositories/games.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Postgres's text form of a timestamptz, e.g. "2026-11-28 22:27:05.088123+00".
+// Postgres's text form of a timestamptz, e.g. "2026-11-28 22:27:05.088123+00". Postgres accepts
+// UTC offsets only up to 15 hours.
 const TIMESTAMP =
-  /^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-]\d{2}(:[0-5]\d){0,2}$/;
+  /^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-](0\d|1[0-5])(:[0-5]\d){0,2}$/;
 
 export function encodeCursor(position: GamePosition): string {
   return Buffer.from(`${position.createdAt}|${position.id}`).toString('base64url');
