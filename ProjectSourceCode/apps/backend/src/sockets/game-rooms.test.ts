@@ -315,6 +315,25 @@ describe('message:dm', () => {
 
     expect(await srishaGets).toMatchObject({ text: 'to Srisha only', toPlayerId: srishaPlayerId });
   });
+
+  test('a socket that joined with an uppercase game id still gets messages', async () => {
+    const gameId = await createTestGame();
+    const bob = await signedInUser();
+    const noah = await signedInUser();
+    await seatPlayer(gameId, bob.userId);
+    const noahPlayerId = await seatPlayer(gameId, noah.userId);
+
+    const noahSocket = await connect(noah.cookie);
+    expect(await join(noahSocket, gameId.toUpperCase())).toEqual({ ok: true });
+    const noahGetsDm = nextDm(noahSocket);
+    const noahGetsPublic = nextMessage(noahSocket);
+
+    await postDm(bob.cookie, gameId, noahPlayerId, 'private');
+    await postMessage(bob.cookie, gameId, 'public');
+
+    expect(await noahGetsDm).toMatchObject({ text: 'private' });
+    expect(await noahGetsPublic).toMatchObject({ text: 'public' });
+  });
 });
 
 describe('readiness events', () => {

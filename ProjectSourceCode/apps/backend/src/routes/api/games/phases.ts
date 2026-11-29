@@ -143,12 +143,7 @@ phasesRouter.put(
       if (!wasReady) {
         return { kind: 'saved', saved, withdrawn: null };
       }
-      await transaction.phaseReadiness.setReady({
-        gameId,
-        phaseId: phase.id,
-        playerId: seat.id,
-        ready: false,
-      });
+      await withdrawReady(transaction, { gameId, phaseId: phase.id, playerId: seat.id });
       return { kind: 'saved', saved, withdrawn: await currentSummary(transaction, phase) };
     });
 
@@ -213,7 +208,7 @@ phasesRouter.post(
         if (!summary.affected.has(seat.id)) {
           return NOTHING_TO_DO;
         }
-        await transaction.phaseReadiness.setReady(readinessKey(summary, seat, true));
+        await transaction.phaseReadiness.setReady({ ...readinessKey(summary, seat), ready: true });
         return null;
       },
     );
@@ -239,7 +234,7 @@ phasesRouter.delete(
         if (!summary.affected.has(seat.id)) {
           return NOTHING_TO_DO;
         }
-        await transaction.phaseReadiness.setReady(readinessKey(summary, seat, false));
+        await withdrawReady(transaction, readinessKey(summary, seat));
         return null;
       },
     );
@@ -318,8 +313,21 @@ async function changeReadiness(
   return res.json(readinessStatusFor(outcome.after, outcome.seat.id));
 }
 
-function readinessKey(summary: ReadinessSummary, seat: PlayerSeat, ready: boolean) {
-  return { gameId: summary.phase.gameId, phaseId: summary.phase.id, playerId: seat.id, ready };
+interface ReadinessKey {
+  gameId: string;
+  phaseId: string;
+  playerId: string;
+}
+
+function readinessKey(summary: ReadinessSummary, seat: PlayerSeat): ReadinessKey {
+  return { gameId: summary.phase.gameId, phaseId: summary.phase.id, playerId: seat.id };
+}
+
+// Anyone becoming not ready ends the grace window, so every skip-grace vote cast in it is
+// withdrawn too: a vote counts only within the window it was cast in.
+async function withdrawReady(transaction: TransactionDb, key: ReadinessKey): Promise<void> {
+  await transaction.phaseReadiness.setReady({ ...key, ready: false });
+  await transaction.phaseReadiness.clearSkipGraceVotes(key.phaseId);
 }
 
 async function currentSummary(

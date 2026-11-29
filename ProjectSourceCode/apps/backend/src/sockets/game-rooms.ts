@@ -32,7 +32,9 @@ export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
           ack({ ok: false });
           return;
         }
-        await socket.join([gameRoom(gameId), playerRoom(gameId, player.id)]);
+        // The stored id, not the client's spelling: Postgres matches an uppercase UUID, but events
+        // are sent to rooms built from the lowercase id it returns.
+        await socket.join([gameRoom(player.gameId), playerRoom(player.gameId, player.id)]);
         ack({ ok: true });
       } catch (err) {
         logger.error({ err, gameId }, 'game:join failed');

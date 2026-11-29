@@ -7,8 +7,8 @@ export interface PhaseReadinessRepository {
   listByPhase(phaseId: string): Promise<Readiness[]>;
 
   /**
-   * Marks the player ready or not. Not ready ends any grace window, so it withdraws every
-   * skip-grace vote in the phase: votes count only within the window they were cast in.
+   * Marks the player ready or not. Not ready also clears the player's own skip-grace vote, which
+   * the database only allows while ready.
    */
   setReady(input: {
     gameId: string;
@@ -19,6 +19,9 @@ export interface PhaseReadinessRepository {
 
   /** Records a skip-grace vote; the database requires the player to be ready already. */
   voteSkipGrace(input: { phaseId: string; playerId: string }): Promise<void>;
+
+  /** Clears every skip-grace vote in the phase. */
+  clearSkipGraceVotes(phaseId: string): Promise<void>;
 }
 
 export function createPhaseReadinessRepository(db: DbExecutor): PhaseReadinessRepository {
@@ -37,12 +40,13 @@ export function createPhaseReadinessRepository(db: DbExecutor): PhaseReadinessRe
           // Marking ready again keeps an existing skip-grace vote.
           set: ready ? { isReady: true, updatedAt: sql`now()` } : values,
         });
-      if (!ready) {
-        await db
-          .update(phaseReadiness)
-          .set({ skipGraceVote: false, updatedAt: sql`now()` })
-          .where(and(eq(phaseReadiness.phaseId, phaseId), eq(phaseReadiness.skipGraceVote, true)));
-      }
+    },
+
+    async clearSkipGraceVotes(phaseId) {
+      await db
+        .update(phaseReadiness)
+        .set({ skipGraceVote: false, updatedAt: sql`now()` })
+        .where(and(eq(phaseReadiness.phaseId, phaseId), eq(phaseReadiness.skipGraceVote, true)));
     },
 
     async voteSkipGrace({ phaseId, playerId }) {
