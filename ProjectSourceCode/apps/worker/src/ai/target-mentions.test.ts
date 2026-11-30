@@ -17,6 +17,8 @@ describe('targetMentions', () => {
       ['eng', 'the Channel looks nice'],
       ['war', 'Warsaw or bust'],
       ['bur', 'A Burgundian adventure awaits'],
+      ['tyr', 'heading into _Tyrolia_'],
+      ['tyr', 'stay out of _TYR_'],
     ];
     for (const [target, text] of cases) {
       expect(targetMentions([target as never])?.test(text), text).toBe(true);

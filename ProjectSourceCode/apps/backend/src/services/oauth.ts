@@ -39,5 +39,13 @@ export function initOAuth(config: OAuthConfig): void {
 }
 
 export function oauthRedirectUri(provider: OAuthProvider): string {
-  return `${oauth.apiPublicUrl.replace(/\/+$/, '')}/auth/oauth/${provider}/callback`;
+  return `${withoutTrailingSlashes(oauth.apiPublicUrl)}/auth/oauth/${provider}/callback`;
+}
+
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') {
+    end -= 1;
+  }
+  return url.slice(0, end);
 }

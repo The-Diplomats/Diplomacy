@@ -1,6 +1,7 @@
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
 
-export const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+// Domain labels can't contain dots, so no two parts of the pattern compete for the same characters.
+export const isValidEmail = (value: string) => /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(value);
 
 /** 0–4: length ≥ 8, mixed case, digit, symbol. */
 export const passwordStrength = (password: string) =>

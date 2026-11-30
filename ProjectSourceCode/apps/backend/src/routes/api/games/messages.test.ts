@@ -135,18 +135,40 @@ describe('POST /games/:gameId/messages', () => {
     expect(dmRes.status).toBe(400);
   });
 
-  test('refuses a message that is only invisible characters, in public and DMs', async () => {
+  test('refuses a message with nothing visible, in public and DMs', async () => {
     const gameId = await createTestGame();
     const user = await signedInUser();
     const playerId = await seatPlayer(gameId, user.userId);
 
-    const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: '\u200b' });
-    const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
-      text: '\u200b\u2060 ',
-    });
+    // Zero-width space, word joiner, direction marks and the Arabic letter mark.
+    for (const invisible of ['\u200b', '\u2060 ', '\u200e', '\u200f', '\u061c', '\u202e']) {
+      const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: invisible });
+      const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
+        text: invisible,
+      });
+      expect(publicRes.status, JSON.stringify(invisible)).toBe(400);
+      expect(dmRes.status, JSON.stringify(invisible)).toBe(400);
+    }
+  });
 
-    expect(publicRes.status).toBe(400);
-    expect(dmRes.status).toBe(400);
+  test('stores chat in one normal form: look-alikes folded, hidden characters removed, emoji kept', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    await seatPlayer(gameId, user.userId);
+
+    const folded = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\uff46\uff55\uff43\uff4b this, \u202egnirts\u202c ok',
+    });
+    const emoji = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
+    });
+    const bell = await user.client.post(`/games/${gameId}/messages`, { text: 'ding\u0007' });
+
+    expect(folded.body.text).toBe('**** this, gnirts ok');
+    expect(emoji.body.text).toBe(
+      'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
+    );
+    expect(bell.status).toBe(400);
   });
 
   test('refuses a message over 2000 characters before the profanity filter sees it', async () => {

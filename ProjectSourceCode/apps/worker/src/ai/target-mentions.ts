@@ -102,7 +102,9 @@ export function targetMentions(provinces: readonly ProvinceCode[]): RegExp | nul
     ...(codes.length > 0 ? [`(?:${codes.join('|')})`] : []),
     `(?:${names.join('|')})${ENDINGS}`,
   ];
-  return new RegExp(`\\b(?:${alternatives.join('|')})\\b`, 'i');
+  // Letter and number boundaries rather than word boundaries, which count "_" as a letter, so
+  // "_Tyrolia_" is still a mention.
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 }
 
 function escapeRegExp(text: string): string {

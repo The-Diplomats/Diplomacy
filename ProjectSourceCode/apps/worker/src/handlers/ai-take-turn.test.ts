@@ -532,6 +532,8 @@ describe('ai chat', () => {
         { to: 'public', text: 'anyone else think TYR is overrated' },
         { to: 'public', text: 'feeling very Tyrolian today' },
         { to: 'public', text: 'Tyro\u200blia is mine' },
+        { to: 'public', text: 'heading into _Tyrolia_' },
+        { to: 'public', text: '\uff34\uff59\uff52\uff4f\uff4c\uff49\uff41 is mine' },
         { to: 'public', text: 'that was a neat trick' },
         { to: 'public', text: 'Piedmont is looking mighty fine this fall.' },
         { to: 'germany', text: 'I am taking Tyrolia, stay out.' },

@@ -1,6 +1,6 @@
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from 'obscenity';
 
-import { stripInvisible } from './messages.js';
+import { normalizeChatText } from './messages.js';
 
 // Its own entry point, so the frontend doesn't bundle the word list with the rest of contracts.
 
@@ -20,7 +20,7 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
  * a match inside a word already masked is skipped, so no character is widened over twice.
  */
 export function maskProfanity(raw: string): string {
-  const text = stripInvisible(raw);
+  const text = normalizeChatText(raw);
   const characters = text.split('');
   let maskedThrough = -1;
   for (const { startIndex, endIndex } of matcher.getAllMatches(text, true)) {

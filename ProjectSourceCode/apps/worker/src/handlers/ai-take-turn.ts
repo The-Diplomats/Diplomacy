@@ -407,7 +407,10 @@ function cleanMessages(
   return answered
     .flatMap(({ to, text }) => {
       const recipient = to === PUBLIC_CHAT ? null : turn.seatsByPower.get(to);
-      const checked = checkMessageText(plainChat(text).slice(0, AI_MESSAGE_MAX_CHARS));
+      // Cut before cleaning too, so the work per message is bounded whatever the model sends.
+      const checked = checkMessageText(
+        plainChat(text.slice(0, AI_MESSAGE_MAX_CHARS)).slice(0, AI_MESSAGE_MAX_CHARS),
+      );
       if (recipient === undefined || recipient?.id === turn.seat.id || !checked.ok) {
         return [];
       }
