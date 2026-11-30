@@ -53,7 +53,7 @@ import {
   triggerDelayMs,
 } from '@diplomacy/queues';
 import type { Job } from 'bullmq';
-import { and, desc, eq, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { TokenBudgetExceededError } from '../ai/budget.js';
 import type { DiplomacyEmitter } from '../emitter.js';
@@ -562,27 +562,40 @@ function toOrderLike(row: OrderRow): Order {
   return { ...row.orderData, unit: row.unit, action: row.action } as Order;
 }
 
-// Public chat plus the AI's own private conversations, oldest first.
+// Public chat plus the AI's own private conversations, oldest first. Each kind is picked apart and
+// the two are ordered together in the database, which keeps the microseconds a Date would drop.
 async function visibleChat(
   db: DbClient,
   gameId: string,
   seatId: string,
   seats: readonly PlayerRow[],
 ): Promise<TurnContext['chat']> {
-  const recent = (thread: SQL | undefined, limit: number) =>
+  const latest = (thread: SQL | undefined, limit: number) =>
     db
-      .select()
+      .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.gameId, gameId), thread))
       .orderBy(desc(messages.createdAt))
       .limit(limit);
-  const rows = [
-    ...(await recent(isNull(messages.toPlayerId), CHAT_PUBLIC_MESSAGES)),
-    ...(await recent(
-      or(eq(messages.toPlayerId, seatId), eq(messages.fromPlayerId, seatId)),
-      CHAT_DIRECT_MESSAGES,
-    )),
-  ].sort((first, second) => first.createdAt.getTime() - second.createdAt.getTime());
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(
+      or(
+        inArray(messages.id, latest(isNull(messages.toPlayerId), CHAT_PUBLIC_MESSAGES)),
+        inArray(
+          messages.id,
+          latest(
+            and(
+              isNotNull(messages.toPlayerId),
+              or(eq(messages.toPlayerId, seatId), eq(messages.fromPlayerId, seatId)),
+            ),
+            CHAT_DIRECT_MESSAGES,
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(messages.createdAt));
   const powerOf = new Map(seats.map((seat) => [seat.id, seat.power ?? 'unknown']));
   return rows.map((row) => ({
     from: powerOf.get(row.fromPlayerId) ?? 'unknown',

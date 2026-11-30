@@ -478,6 +478,51 @@ describe('ai chat', () => {
     expect(prompt.indexOf('An old deal')).toBeLessThan(prompt.indexOf('Public 5.'));
   });
 
+  test('its own public messages don’t use up the DM slots, and same-millisecond replies keep order', async () => {
+    const game = await seed();
+    const italy = seatOf(game, 'italy');
+    const germany = seatOf(game, 'germany');
+    // Microseconds apart inside one millisecond, which a JavaScript Date can't hold.
+    const at = (micros: number) =>
+      sql`${'2026-11-30T12:00:00.000000Z'}::timestamptz + ${micros} * interval '1 microsecond'`;
+    await db.insert(messages).values([
+      {
+        gameId: game.gameId,
+        fromPlayerId: germany,
+        toPlayerId: italy,
+        text: 'Deal?',
+        createdAt: at(100),
+      },
+      {
+        gameId: game.gameId,
+        fromPlayerId: italy,
+        toPlayerId: germany,
+        text: 'Deal.',
+        createdAt: at(200),
+      },
+      ...Array.from({ length: 21 }, (_, index) => ({
+        gameId: game.gameId,
+        fromPlayerId: italy,
+        toPlayerId: null,
+        text: `Italy says ${index}.`,
+        createdAt: at(1_000_000 + index),
+      })),
+    ]);
+    const llm = scripted([answer([], '')]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    const lines = String(llm.requests[0]?.messages[1]?.content)
+      .split('\n')
+      .filter((line) => line.startsWith('['));
+    expect(lines.slice(0, 3)).toEqual([
+      '[germany to italy] germany: "Deal?"',
+      '[italy to germany] italy: "Deal."',
+      '[public] italy: "Italy says 1."',
+    ]);
+    expect(lines).toHaveLength(22);
+  });
+
   test('messages go through the chat rules: real recipients, not empty, cut and capped', async () => {
     const game = await seed();
     const llm = scripted([
