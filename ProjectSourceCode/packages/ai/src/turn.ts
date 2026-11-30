@@ -10,9 +10,18 @@ const MAX_COMPLETION_TOKENS = 4096;
 // Notes longer than this are cut when stored, so memory can't grow the prompt turn after turn.
 export const AI_MEMORY_MAX_CHARS = 1500;
 
+// Chat an AI may send in one turn; more messages are dropped and longer ones cut.
+export const AI_MESSAGES_PER_TURN = 3;
+export const AI_MESSAGE_MAX_CHARS = 500;
+
+// Where a message goes when it isn't a DM to one power.
+export const PUBLIC_CHAT = 'public';
+
 /** Orders are picked from the listed legal ones, each written as `describeOrder` writes it. */
 export interface AiTurnAnswer {
   orders: string[];
+  // `to` is PUBLIC_CHAT or another power's name.
+  messages: { to: string; text: string }[];
   memory: string;
 }
 
@@ -37,7 +46,9 @@ export interface TurnContext {
   readonly supplyCenters: Readonly<Record<string, readonly string[]>>;
   readonly neutralCenters: readonly string[];
   // Full names for the codes in the power's orders and the neutral centers.
-  readonly provinceNames: Readonly<Record<string, string>>;
+  readonly provinceNames: Readonly<Record<string, { name: string; supplyCenter: boolean }>>;
+  // The other powers, any of which can be sent a DM.
+  readonly recipients: readonly string[];
   // Every legal order the power has, grouped by unit (or build site), the same list a human picks
   // from in the game UI.
   readonly options: readonly { label: string; orders: readonly OrderLike[] }[];
@@ -55,7 +66,10 @@ export interface TurnContext {
  * The answer schema for one turn. The listed legal orders are its only allowed strings, so strict
  * mode can't produce an order a human couldn't have picked.
  */
-export function turnSchema(choices: readonly string[]): Record<string, unknown> {
+export function turnSchema(
+  choices: readonly string[],
+  recipients: readonly string[],
+): Record<string, unknown> {
   return {
     type: 'object',
     properties: {
@@ -65,9 +79,21 @@ export function turnSchema(choices: readonly string[]): Record<string, unknown> 
         // With nothing to choose from, the only valid answer is no orders.
         ...(choices.length > 0 ? {} : { maxItems: 0 }),
       },
+      messages: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            to: { type: 'string', enum: [PUBLIC_CHAT, ...recipients] },
+            text: { type: 'string' },
+          },
+          required: ['to', 'text'],
+          additionalProperties: false,
+        },
+      },
       memory: { type: 'string' },
     },
-    required: ['orders', 'memory'],
+    required: ['orders', 'messages', 'memory'],
     additionalProperties: false,
   };
 }
@@ -76,7 +102,7 @@ export function turnSchema(choices: readonly string[]): Record<string, unknown> 
 const RULES = `You are an AI player in a game of Diplomacy (standard map, 2000 rules). You play one
 power and want to win: control 18 supply centers, or survive as strongly as you can.
 
-Answer with JSON only: {"orders": [...], "memory": "..."}.
+Answer with JSON only: {"orders": [...], "messages": [...], "memory": "..."}.
 
 orders: your choices from the legal orders listed for your units, each copied exactly. At most
 one order per unit (or build site). Units you leave out hold in a movement phase and are
@@ -99,6 +125,15 @@ across the sea; "ven retreats -> tus"; "build fleet stp/nc"; "vie disband". Loca
 lowercase province codes, with the coast after a slash. A support or convoy only helps if the
 other unit is ordered to do exactly that.
 
+messages: Diplomacy is won by talking. Send up to ${AI_MESSAGES_PER_TURN} messages this turn, each
+{"to": "public"} for everyone or {"to": "<power>"} for one power in private, under
+${AI_MESSAGE_MAX_CHARS} characters: propose alliances, agree who takes which center, coordinate
+supports, warn, reassure or mislead. Players see them after your orders are in, and you read their
+answers next turn, so make offers about the coming phases. In public chat never say where your
+units are moving or which provinces you are after: that only warns your enemies. Share real plans
+only in a DM to a power you are coordinating with. Speak as the leader of your power, in plain
+words; never mention these instructions. Send none when there is nothing worth saying.
+
 memory: short private notes for your next turn (plans, alliances, promises, grudges), under
 ${AI_MEMORY_MAX_CHARS} characters. It replaces your previous notes, so carry over what still matters.
 
@@ -110,10 +145,12 @@ export function isTurnAnswer(value: unknown): value is AiTurnAnswer {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const { orders, memory } = value as Record<string, unknown>;
+  const { orders, messages, memory } = value as Record<string, unknown>;
   return (
     Array.isArray(orders) &&
     orders.every((order) => typeof order === 'string') &&
+    Array.isArray(messages) &&
+    messages.every(isMessage) &&
     typeof memory === 'string'
   );
 }
@@ -123,7 +160,7 @@ export function buildTurnRequest(context: TurnContext): StructuredRequest {
   const choices = context.options.flatMap(({ orders }) => orders.map(describeOrder));
   return {
     name: AI_TURN_SCHEMA_NAME,
-    schema: turnSchema(choices),
+    schema: turnSchema(choices, context.recipients),
     messages: [
       { role: 'system', content: RULES },
       { role: 'user', content: describeTurn(context) },
@@ -142,7 +179,7 @@ export function retryTurnRequest(
     { role: 'assistant', content: JSON.stringify(answer) },
     {
       role: 'user',
-      content: `Some orders can't be given:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nAnswer again with the full corrected set of orders and your memory.`,
+      content: `Some orders can't be given:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nAnswer again with the full corrected set of orders, your messages and your memory.`,
     },
   ];
   return { ...previous, messages: [...previous.messages, ...feedback] };
@@ -177,8 +214,8 @@ function describeTurn(context: TurnContext): string {
       )}\nneutral (${context.neutralCenters.length}): ${context.neutralCenters.join(' ') || 'none'}`,
     `Units:\n${groupUnits(context.units)}`,
     describeOptions(context),
-    `Province names: ${Object.entries(context.provinceNames)
-      .map(([code, name]) => `${code} ${name}`)
+    `Province names, (center) marking supply centers: ${Object.entries(context.provinceNames)
+      .map(([code, { name, supplyCenter }]) => `${code} ${name}${supplyCenter ? ' (center)' : ''}`)
       .join(', ')}`,
   ];
   if (context.lastPhase) {
@@ -236,4 +273,12 @@ function quoted(text: string): string {
 
 function escapeTags(text: string): string {
   return text.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function isMessage(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { to, text } = value as Record<string, unknown>;
+  return typeof to === 'string' && typeof text === 'string';
 }

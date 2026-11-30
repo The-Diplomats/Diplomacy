@@ -56,7 +56,7 @@ Worker jobs **must be safe to run twice** — BullMQ retries on failure, and sta
 - **Every emit names its target room.** Don't emit globally.
   - `phase:resolved`, `cd:changed`, `game:ended` → `game:<id>`
   - `message:new` public → `game:<id>`
-  - `message:new` DM → `game:<id>:player:<to_player_id>`
+  - `message:dm` → the sender's and the recipient's `game:<id>:player:<player_id>` rooms
 - **Pin major versions.** Emitter and adapter must share a major version. Check both when upgrading.
 - **No engine state in the worker.** The emitter can't read sockets, join rooms, or inspect clients. If you need those,
   delegate through backend via a job.

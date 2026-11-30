@@ -154,7 +154,9 @@ export function ChatDrawer({
                   {messages.map((message) => {
                     const self = message.fromUsername === session?.username;
                     const color = POWER_COLORS[message.fromPower ?? 'neutral'].fill;
-                    const sender = message.fromUsername ?? 'AI';
+                    const sender =
+                      message.fromUsername ??
+                      (message.fromPower ? `AI: (${message.fromPower})` : 'AI');
                     const time = formatTime(message.createdAt);
                     return (
                       <MessageScrollerItem key={message.id} messageId={message.id}>

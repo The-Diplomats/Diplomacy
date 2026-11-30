@@ -14,6 +14,8 @@ import type { ServerToClientEvents, ClientToServerEvents } from '@diplomacy/cont
 - `api/public/openapi.yaml`: spec source of truth
 - `src/generated/`: Kubb-generated client + hooks + types (gitignored, run `pnpm generate`)
 - `src/sockets/events.ts`: hand-written Socket.IO event types
+- `src/sockets/rooms.ts`: room names shared by the backend and the worker's emitter
+- `src/messages.ts`: chat text rules (`checkMessageText`) shared by the message routes and AI turns
 
 ## Workflow
 

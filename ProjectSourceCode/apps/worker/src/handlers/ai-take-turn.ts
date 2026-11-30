@@ -1,22 +1,26 @@
 import { adjustmentDelta, legalOrders, validateOrders } from '@diplomacy/adjudicator';
 import {
   AI_MEMORY_MAX_CHARS,
+  AI_MESSAGE_MAX_CHARS,
+  AI_MESSAGES_PER_TURN,
   type AiTurnAnswer,
   buildTurnRequest,
   describeOrder,
   isTurnAnswer,
   type LlmClient,
   LlmRateLimitError,
+  PUBLIC_CHAT,
   retryTurnRequest,
   type StructuredRequest,
   type TurnContext,
 } from '@diplomacy/ai';
-import { gameRoom } from '@diplomacy/contracts';
+import { checkMessageText, gameRoom, type Message, playerRoom } from '@diplomacy/contracts';
 import {
   aiMemory,
   type DbClient,
   type DbTransaction,
   games,
+  type MessageRow,
   messages,
   type OrderRow,
   orders,
@@ -49,7 +53,7 @@ import {
   triggerDelayMs,
 } from '@diplomacy/queues';
 import type { Job } from 'bullmq';
-import { and, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { TokenBudgetExceededError } from '../ai/budget.js';
 import type { DiplomacyEmitter } from '../emitter.js';
@@ -58,8 +62,10 @@ import { logger } from '../log.js';
 // LLM answers tried per turn before the AI falls back to phase defaults (DESIGN_DOC §11).
 export const AI_TURN_ATTEMPTS = 3;
 
-// The most recent messages the AI reads, each cut to a length that keeps the prompt small.
-const CHAT_MESSAGES = 30;
+// The most recent messages the AI reads, public and its own DMs counted apart so busy public chat
+// can't push its deals out of view, each cut to a length that keeps the prompt small.
+const CHAT_PUBLIC_MESSAGES = 20;
+const CHAT_DIRECT_MESSAGES = 20;
 const CHAT_MESSAGE_CHARS = 500;
 
 export interface AiTurnDeps {
@@ -72,6 +78,8 @@ export interface AiTurnDeps {
 
 interface Turn {
   readonly seat: PlayerRow;
+  // Every seat in the game by power, to address the AI's DMs.
+  readonly seatsByPower: ReadonlyMap<string, PlayerRow>;
   readonly power: Power;
   readonly board: BoardState;
   readonly context: TurnContext;
@@ -81,6 +89,8 @@ interface Turn {
 
 interface Decision {
   readonly orders: Order[];
+  // Cleaned and capped; `to` is null for public chat.
+  readonly messages: readonly { to: PlayerRow | null; text: string }[];
   readonly memory: string;
   // Where the orders came from; anything but `llm` means the phase defaults stand in.
   readonly source: 'llm' | 'disabled' | 'budget' | 'fallback' | 'nothing to order';
@@ -96,7 +106,12 @@ interface PendingClock {
 
 type Commit =
   | { kind: 'skipped'; reason: string }
-  | { kind: 'committed'; after: ReadinessSummary; clock: PendingClock | null };
+  | {
+      kind: 'committed';
+      after: ReadinessSummary;
+      sent: readonly MessageRow[];
+      clock: PendingClock | null;
+    };
 
 type Loaded =
   | { kind: 'skipped'; reason: string }
@@ -127,7 +142,7 @@ export function createAiTurnHandler(deps: AiTurnDeps) {
 
     const decision = await decide(deps.llm, loaded.turn, context);
     const commit = await deps.db.transaction((transaction) =>
-      commitTurn(transaction, job.data, loaded.turn.seat, decision),
+      commitTurn(transaction, job.data, loaded.turn, decision),
     );
     if (commit.kind === 'skipped') {
       logger.info({ ...context, reason: commit.reason }, 'ai turn skipped');
@@ -135,12 +150,16 @@ export function createAiTurnHandler(deps: AiTurnDeps) {
     }
 
     deps.emitter.to(gameRoom(job.data.gameId)).emit('ready:changed', readinessCounts(commit.after));
+    for (const row of commit.sent) {
+      deliver(deps.emitter, row, loaded.turn.power);
+    }
     logger.info(
       {
         ...context,
         source: decision.source,
         attempts: decision.attempts,
         orders: decision.orders.length,
+        messages: commit.sent.length,
       },
       'ai turn committed',
     );
@@ -187,6 +206,7 @@ async function loadTurn(db: DbClient, { gameId, phaseId, power }: AiTurnJobData)
     kind: 'loaded',
     turn: {
       seat,
+      seatsByPower: new Map(seats.flatMap((other) => (other.power ? [[other.power, other]] : []))),
       power,
       board,
       legal: new Map(
@@ -207,6 +227,9 @@ async function loadTurn(db: DbClient, { gameId, phaseId, power }: AiTurnJobData)
         supplyCenters: centersByPower(board),
         neutralCenters: neutralCenters(board),
         provinceNames: provinceNames(options, neutralCenters(board)),
+        recipients: seats.flatMap((other) =>
+          other.power && other.id !== seat.id ? [other.power] : [],
+        ),
         options,
         adjustment: board.phaseType === 'build' ? { delta: adjustmentDelta(board, power) } : null,
         lastPhase: await lastPhase(db, gameId, seats),
@@ -222,7 +245,7 @@ async function decide(
   turn: Turn,
   context: Record<string, unknown>,
 ): Promise<Decision> {
-  const keep = { orders: [], memory: turn.context.memory };
+  const keep = { orders: [], messages: [], memory: turn.context.memory };
   if (!llm) {
     return { ...keep, source: 'disabled', attempts: 0 };
   }
@@ -254,7 +277,9 @@ async function decide(
     if (checked.problems.length === 0) {
       return {
         orders: checked.orders,
-        memory: answer.memory.slice(0, AI_MEMORY_MAX_CHARS),
+        messages: cleanMessages(turn, answer.messages),
+        // jsonb can't store a NUL, which would fail the whole commit.
+        memory: answer.memory.replaceAll('\u0000', '').slice(0, AI_MEMORY_MAX_CHARS),
         source: 'llm',
         attempts: attempt,
       };
@@ -268,7 +293,7 @@ async function decide(
 async function commitTurn(
   transaction: DbTransaction,
   { gameId, phaseId }: AiTurnJobData,
-  seat: PlayerRow,
+  { seat }: Turn,
   decision: Decision,
 ): Promise<Commit> {
   const [phase] = await transaction
@@ -314,6 +339,23 @@ async function commitTurn(
       target: [aiMemory.gameId, aiMemory.power],
       set: { memory: { notes: decision.memory }, updatedAt: sql`now()` },
     });
+  const sent =
+    decision.messages.length > 0
+      ? await transaction
+          .insert(messages)
+          .values(
+            decision.messages.map(({ to, text }) => ({
+              gameId,
+              fromPlayerId: seat.id,
+              toPlayerId: to?.id ?? null,
+              text,
+              // Taken per row as it's written, not at transaction start: the turn's messages keep
+              // their order, and sort after anything sent while the turn waited on the phase lock.
+              createdAt: sql`clock_timestamp()`,
+            })),
+          )
+          .returning()
+      : [];
   // Ready on its own; summarizeReadiness counts a ready AI as voting to skip the grace window.
   await transaction
     .insert(phaseReadiness)
@@ -326,7 +368,7 @@ async function commitTurn(
   const after = await summaryOf(transaction, phase);
   const change = planClockChange(before, after);
   if (!change) {
-    return { kind: 'committed', after, clock: null };
+    return { kind: 'committed', after, sent, clock: null };
   }
   // Same rule as the routes: a trigger change moves the generation on in the same transaction.
   const [bumped] = await transaction
@@ -340,12 +382,51 @@ async function commitTurn(
   return {
     kind: 'committed',
     after,
+    sent,
     clock: { phase, change, previousGen: phase.schedulerGen, nextGen: bumped.schedulerGen },
   };
 }
 
-// The turn has committed, so a Redis failure is logged rather than retried; reconcile arms the
-// phase once it is overdue.
+/**
+ * The model's messages as chat would accept them from a player: to public chat or a power that is
+ * seated, through the same text rules, cut to length and capped per turn.
+ */
+function cleanMessages(turn: Turn, answered: AiTurnAnswer['messages']): Decision['messages'] {
+  return answered
+    .flatMap(({ to, text }) => {
+      const recipient = to === PUBLIC_CHAT ? null : turn.seatsByPower.get(to);
+      const checked = checkMessageText(text.slice(0, AI_MESSAGE_MAX_CHARS));
+      if (recipient === undefined || recipient?.id === turn.seat.id || !checked.ok) {
+        return [];
+      }
+      return [{ to: recipient, text: checked.text }];
+    })
+    .slice(0, AI_MESSAGES_PER_TURN);
+}
+
+// The same events the backend sends for a player's message: public chat to the game, a DM to the
+// sender's and the recipient's own rooms.
+function deliver(emitter: DiplomacyEmitter, row: MessageRow, power: Power): void {
+  const message: Message = {
+    id: row.id,
+    gameId: row.gameId,
+    fromPlayerId: row.fromPlayerId,
+    fromUsername: null,
+    fromPower: power,
+    toPlayerId: row.toPlayerId,
+    text: row.text,
+    createdAt: row.createdAt.toISOString(),
+  };
+  if (row.toPlayerId === null) {
+    emitter.to(gameRoom(row.gameId)).emit('message:new', message);
+    return;
+  }
+  emitter
+    .to(playerRoom(row.gameId, row.fromPlayerId))
+    .to(playerRoom(row.gameId, row.toPlayerId))
+    .emit('message:dm', message);
+}
+
 // Unlike a resolution, a committed turn can repair its clock on retry: a failure here fails the job,
 // and the retry finds the turn taken and re-arms the live trigger (rearm). Redis being down is
 // transient, so the job retries until it is back.
@@ -422,7 +503,7 @@ function neutralCenters(board: BoardState): ProvinceCode[] {
 function provinceNames(
   options: readonly { orders: readonly Order[] }[],
   extra: readonly ProvinceCode[],
-): Record<string, string> {
+): TurnContext['provinceNames'] {
   const codes = new Set<string>(extra);
   for (const order of options.flatMap((group) => group.orders)) {
     for (const value of Object.values(order)) {
@@ -431,10 +512,11 @@ function provinceNames(
       }
     }
   }
-  const names: Record<string, string> = {};
+  const names: Record<string, { name: string; supplyCenter: boolean }> = {};
   for (const code of PROVINCE_CODES) {
     if (codes.has(code)) {
-      names[code] = CLASSIC_PROVINCES[code].name;
+      const { name, supplyCenter } = CLASSIC_PROVINCES[code];
+      names[code] = { name, supplyCenter };
     }
   }
   return names;
@@ -487,25 +569,29 @@ async function visibleChat(
   seatId: string,
   seats: readonly PlayerRow[],
 ): Promise<TurnContext['chat']> {
-  const rows = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.gameId, gameId),
-        or(
-          isNull(messages.toPlayerId),
-          eq(messages.toPlayerId, seatId),
-          eq(messages.fromPlayerId, seatId),
-        ),
-      ),
-    )
-    .orderBy(desc(messages.createdAt))
-    .limit(CHAT_MESSAGES);
+  const recent = (thread: SQL | undefined, limit: number) =>
+    db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.gameId, gameId), thread))
+      .orderBy(desc(messages.createdAt))
+      .limit(limit);
+  const rows = [
+    ...(await recent(isNull(messages.toPlayerId), CHAT_PUBLIC_MESSAGES)),
+    ...(await recent(
+      or(eq(messages.toPlayerId, seatId), eq(messages.fromPlayerId, seatId)),
+      CHAT_DIRECT_MESSAGES,
+    )),
+  ].sort((first, second) => first.createdAt.getTime() - second.createdAt.getTime());
   const powerOf = new Map(seats.map((seat) => [seat.id, seat.power ?? 'unknown']));
-  return rows.reverse().map((row) => ({
+  return rows.map((row) => ({
     from: powerOf.get(row.fromPlayerId) ?? 'unknown',
     to: row.toPlayerId === null ? null : (powerOf.get(row.toPlayerId) ?? 'unknown'),
-    text: row.text.slice(0, CHAT_MESSAGE_CHARS),
+    text: clip(row.text),
   }));
+}
+
+// Marks a cut message, so the model knows there was more.
+function clip(text: string): string {
+  return text.length > CHAT_MESSAGE_CHARS ? `${text.slice(0, CHAT_MESSAGE_CHARS)}…` : text;
 }

@@ -52,11 +52,12 @@ Consumes jobs from the `notifications`, `ai-turns` and `phase-clock` queues defi
   10 minutes; a deadline less than 15 minutes away shortens that delay, down to none. Reads the board, last phase, the
   AI's notes and the chat it can see, offers the LLM the power's legal orders (the same list the UI shows a human; the
   answer schema allows nothing else), checks the chosen set with `validateOrders` and sends rejected ones back with the
-  reasons (3 attempts). Commits the orders and notes with the AI marked ready, emits `ready:changed`, and swaps the
-  phase-clock job when that changes the trigger. With no usable answer, AI disabled or the daily token budget used up,
-  it commits no orders and the phase defaults stand in. An unreachable database or Redis is retried until it is back,
-  the same backoff as `resolve-phase`. One job at a time; a provider 429 pauses the queue for its `retry-after` and
-  requeues the job without using an attempt.
+  reasons (3 attempts). Commits the orders, notes and up to 3 chat messages (public or to any power, through the
+  players' text rules) with the AI marked ready, emits `ready:changed` and the messages, and swaps the phase-clock job
+  when that changes the trigger. With no usable answer, AI disabled or the daily token budget used up, it commits no
+  orders and the phase defaults stand in. An unreachable database or Redis is retried until it is back, the same backoff
+  as `resolve-phase`. One job at a time; a provider 429 pauses the queue for its `retry-after` and requeues the job
+  without using an attempt.
 - `resolve-phase` (`phase-clock`): resolves one phase under its row lock. Drops a job whose generation is stale, delays
   a deadline job that fired early, fills in default orders, adjudicates, counts missed phases (3 in a row lock a human
   seat; sending orders or being ready resets the count), then either ends the game (solo win, or fewer than 2 unlocked
