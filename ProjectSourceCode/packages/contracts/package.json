@@ -13,6 +13,10 @@
       "types": "./dist/spec.d.ts",
       "import": "./dist/spec.js"
     },
+    "./chat-filter": {
+      "types": "./dist/chat-filter.d.ts",
+      "import": "./dist/chat-filter.js"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
@@ -34,6 +38,7 @@
   },
   "dependencies": {
     "js-yaml": "catalog:",
+    "obscenity": "catalog:",
     "@tanstack/react-query": "catalog:"
   },
   "devDependencies": {

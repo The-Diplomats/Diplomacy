@@ -2,17 +2,21 @@ import { describe, expect, test } from 'vitest';
 
 import {
   AI_TURN_SCHEMA_NAME,
+  AI_VOICES,
   type AiTurnAnswer,
   buildTurnRequest,
   describeOrder,
   isTurnAnswer,
+  plainChat,
   retryTurnRequest,
   type TurnContext,
   turnSchema,
+  voiceFor,
 } from './turn.js';
 
 const context: TurnContext = {
   power: 'france',
+  voice: 'sarcastic and deadpan',
   year: 1901,
   season: 'spring',
   phaseType: 'movement',
@@ -67,6 +71,7 @@ describe('buildTurnRequest', () => {
   test('shows the board, the power’s options and chat in a block a message can’t close', () => {
     const prompt = String(buildTurnRequest(context).messages[1]?.content);
     expect(prompt).toContain('You are france. It is spring 1901, movement phase.');
+    expect(prompt).toContain('Your chat voice: sarcastic and deadpan.');
     expect(prompt).toContain('army par: par hold | par -> bur | par supports mar -> bur');
     expect(prompt).toContain('neutral (2): bel spa');
     expect(prompt).toContain(
@@ -133,4 +138,46 @@ test('isTurnAnswer accepts only order strings, messages and notes', () => {
   expect(isTurnAnswer({ orders: [], messages: [{ to: 'england' }], memory: '' })).toBe(false);
   expect(isTurnAnswer({ orders: [1], messages: [], memory: '' })).toBe(false);
   expect(isTurnAnswer(null)).toBe(false);
+});
+
+test('voiceFor gives the seven seats of a game seven different voices, dealt differently per game', () => {
+  const games = Array.from({ length: 200 }, (_, index) => `game-${index}-${index * 7919}`);
+  for (const game of games) {
+    const voices = Array.from({ length: 7 }, (_, seat) => voiceFor(game, seat));
+    expect(new Set(voices).size).toBe(7);
+    expect(voiceFor(game, 3)).toBe(voices[3]);
+  }
+  const firstSeat = new Set(games.map((game) => voiceFor(game, 0)));
+  expect(firstSeat.size).toBe(AI_VOICES.length);
+});
+
+test('plainChat takes out machine typography and leaves what people type alone', () => {
+  expect(plainChat('Venice is mine \u2014 back off; seriously')).toBe(
+    'Venice is mine, back off, seriously',
+  );
+  expect(plainChat('deal\u2013done')).toBe('deal, done');
+  expect(plainChat('\u201cpeace\u201d? that\u2019s cute\u2026')).toBe('"peace"? that\'s cute...');
+  expect(plainChat('from 1901\u20131902')).toBe('from 1901-1902');
+  expect(plainChat('\u2014 trust me bro')).toBe('trust me bro');
+  expect(plainChat('wait \u2014')).toBe('wait');
+  expect(plainChat('Venice -> Tyrolia, ven->tyr and rom \u2192 apu')).toBe(
+    'Venice to Tyrolia, ven to tyr and rom to apu',
+  );
+  expect(plainChat('-> go team')).toBe('go team');
+  const untouched = [
+    'lol - jk',
+    'fine -- whatever',
+    'from 1901 - 1902',
+    '10 - 5 = 5',
+    'a well-known move',
+    'nice try ;) and lol ;P',
+    'sad ;-;',
+    'ok,',
+    ', ok',
+    'hmm,, ok',
+    'plan: take Tri',
+  ];
+  for (const text of untouched) {
+    expect(plainChat(text), text).toBe(text);
+  }
 });

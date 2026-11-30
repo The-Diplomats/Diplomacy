@@ -16,6 +16,8 @@ import type { ServerToClientEvents, ClientToServerEvents } from '@diplomacy/cont
 - `src/sockets/events.ts`: hand-written Socket.IO event types
 - `src/sockets/rooms.ts`: room names shared by the backend and the worker's emitter
 - `src/messages.ts`: chat text rules (`checkMessageText`) shared by the message routes and AI turns
+- `src/chat-filter.ts`: `maskProfanity` for every chat message, on its own entry point
+  (`@diplomacy/contracts/chat-filter`) so the frontend doesn't bundle the word list
 
 ## Workflow
 

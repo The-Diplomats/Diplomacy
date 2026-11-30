@@ -84,9 +84,10 @@ function parseProvince(token: string | undefined): ProvinceCode | null {
 }
 
 function splitPowerLine(line: string): { power: Power; body: string } | null {
-  const match = /^(\w+):?\s+(.*)$/.exec(line);
+  // The body starts at its first non-space, so the two parts never compete for the same spaces.
+  const match = /^(\w+):?\s+(\S.*)?$/.exec(line);
   const power = match?.[1]?.toLowerCase();
-  const body = match?.[2];
+  const body = match ? (match[2] ?? '') : undefined;
   if (!power || body === undefined || !isPower(power)) {
     return null;
   }
@@ -94,7 +95,9 @@ function splitPowerLine(line: string): { power: Power; body: string } | null {
     power,
     body: body
       .toLowerCase()
-      .replace(/\s*-\s*/g, '-')
+      .split('-')
+      .map((part) => part.trim())
+      .join('-')
       .trim(),
   };
 }
@@ -126,8 +129,9 @@ export function parseOrder(line: string): DatcOrder | null {
     return null;
   }
   const { power } = parsed;
-  const viaConvoy = /\s+via convoy$/.test(parsed.body);
-  const tokens = parsed.body.replace(/\s+via convoy$/, '').split(/\s+/);
+  const words = parsed.body.split(/\s+/);
+  const viaConvoy = words.at(-2) === 'via' && words.at(-1) === 'convoy';
+  const tokens = viaConvoy ? words.slice(0, -2) : words;
   const [first, second, third, ...rest] = tokens;
 
   if (first === 'build') {
@@ -200,8 +204,8 @@ export function parseOrder(line: string): DatcOrder | null {
 
 // "SUCCESS: England: F nth H" records an order from the movement phase before a retreat case.
 function parseResultLine(line: string): DatcResult | null {
-  const match = /^(success|failure):\s*(.*)$/i.exec(line);
-  const parsed = parseOrder(match?.[2] ?? '');
+  const match = /^(success|failure):(.*)$/i.exec(line);
+  const parsed = parseOrder(match?.[2]?.trim() ?? '');
   return match && parsed ? { ...parsed, success: match[1]?.toLowerCase() === 'success' } : null;
 }
 

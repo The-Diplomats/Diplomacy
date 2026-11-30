@@ -9,6 +9,7 @@ import {
   type ProblemDetails,
   type SendMessageRequest,
 } from '@diplomacy/contracts';
+import { maskProfanity } from '@diplomacy/contracts/chat-filter';
 import { type Request, type Response, Router } from 'express';
 
 import type { MessageWithSender } from '../../../repositories/messages.js';
@@ -68,7 +69,8 @@ messagesRouter.post(
         detail: checked.problem,
       });
     }
-    const text = checked.text;
+    // Masked at write time, so the list and the live event match.
+    const text = maskProfanity(checked.text);
 
     const message = await db.messages.create({
       gameId: req.params.gameId,
@@ -210,7 +212,7 @@ messagesRouter.post(
         detail: checked.problem,
       });
     }
-    const text = checked.text;
+    const text = maskProfanity(checked.text);
 
     const message = await db.messages.create({
       gameId,

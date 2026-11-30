@@ -35,6 +35,7 @@ packages/contracts/
 │   │   ├── events.ts           # hand-written Socket.IO event types
 │   │   └── rooms.ts            # room names shared by the backend and the worker's emitter
 │   ├── messages.ts             # chat text rules shared by the message routes and AI turns
+│   ├── chat-filter.ts          # maskProfanity for all chat; own entry point, kept out of the frontend bundle
 │   ├── spec.ts                 # loads the bundled spec for express-openapi-validator
 │   └── index.ts                # re-exports generated types, socket events, rooms and chat rules
 ├── kubb.config.ts              # codegen config (consumes openapi.bundled.yaml)

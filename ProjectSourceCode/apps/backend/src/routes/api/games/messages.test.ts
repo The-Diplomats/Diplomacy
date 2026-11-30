@@ -135,6 +135,104 @@ describe('POST /games/:gameId/messages', () => {
     expect(dmRes.status).toBe(400);
   });
 
+  test('refuses a message with nothing visible, in public and DMs', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    const playerId = await seatPlayer(gameId, user.userId);
+
+    // Zero-width space, word joiner, direction marks, the Arabic letter mark, a bidi override, the
+    // combining grapheme joiner and a Hangul filler.
+    for (const invisible of [
+      '\u200b',
+      '\u2060 ',
+      '\u200e',
+      '\u200f',
+      '\u061c',
+      '\u202e',
+      '\u034f',
+      '\u3164',
+    ]) {
+      const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: invisible });
+      const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
+        text: invisible,
+      });
+      expect(publicRes.status, JSON.stringify(invisible)).toBe(400);
+      expect(dmRes.status, JSON.stringify(invisible)).toBe(400);
+    }
+  });
+
+  test('stores chat in one normal form: look-alikes folded, hidden characters removed, emoji kept', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    await seatPlayer(gameId, user.userId);
+
+    const folded = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\uff46\uff55\uff43\uff4b this, \u202egnirts\u202c ok',
+    });
+    const emoji = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3',
+    });
+    const overrideAfterEmoji = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\u{1f600}\u202eabc\u202c',
+    });
+    const bell = await user.client.post(`/games/${gameId}/messages`, { text: 'ding\u0007' });
+    const hidden = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'f\u034fu\u034fc\u034fk, f\u00fack, caf\u00e9 and Mont\u00e9n\u00e9gro',
+    });
+    const flag = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
+    });
+    const emojiLimit = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\u{1f600}'.repeat(1001),
+    });
+
+    expect(folded.body.text).toBe('**** this, gnirts ok');
+    expect(emoji.body.text).toBe(
+      'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3',
+    );
+    expect(overrideAfterEmoji.body.text).toBe('\u{1f600}abc');
+    expect(bell.status).toBe(400);
+    expect(hidden.body.text).toBe('****, ****, caf\u00e9 and Mont\u00e9n\u00e9gro');
+    expect(flag.body.text).toBe(
+      'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
+    );
+    expect(emojiLimit.status).toBe(201);
+  });
+
+  test('refuses a message over 2000 characters before the profanity filter sees it', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    await seatPlayer(gameId, user.userId);
+
+    const res = await user.client.post(`/games/${gameId}/messages`, { text: 'a'.repeat(2001) });
+
+    expect(res.status).toBe(400);
+  });
+
+  test('masks profanity in public chat and DMs, as stored and listed', async () => {
+    const gameId = await createTestGame();
+    const alice = await signedInUser();
+    const bob = await signedInUser();
+    await seatPlayer(gameId, alice.userId);
+    const bobId = await seatPlayer(gameId, bob.userId);
+
+    const publicRes = await alice.client.post(`/games/${gameId}/messages`, {
+      text: 'what the fuck, Austria. sh!t move',
+    });
+    const dmRes = await alice.client.post(`/games/${gameId}/messages/dm/${bobId}`, {
+      text: 'what the fuck',
+    });
+    const listed = await bob.client.get(`/games/${gameId}/messages`);
+
+    expect(publicRes.status).toBe(201);
+    expect(publicRes.body.text).toBe('what the ****, Austria. **** move');
+    expect((listed.body.messages as Message[]).map((message) => message.text)).toEqual([
+      'what the ****, Austria. **** move',
+    ]);
+    expect(dmRes.status).toBe(201);
+    expect(dmRes.body.text).toBe('what the ****');
+  });
+
   test('reject a message post if sender is in the body (reject attempted impersonation)', async () => {
     const gameId = await createTestGame();
     const user = await signedInUser();
