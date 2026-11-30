@@ -287,8 +287,13 @@ describe('readiness', () => {
     const holderPid = await resolving;
 
     const waiting = first.client.post(`/games/${gameId}/phases/current/ready`);
-    await untilBlockedBy(holderPid);
-    release();
+    try {
+      await untilBlockedBy(holderPid);
+    } finally {
+      // Even when polling fails, so the lock and the request don't outlive the test.
+      release();
+      await Promise.allSettled([resolution, waiting]);
+    }
     await resolution;
 
     const res = await waiting;
