@@ -15,6 +15,7 @@ COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/adjudicator/package.json ./packages/adjudicator/
 COPY packages/ai/package.json ./packages/ai/
 COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/db/package.json ./packages/db/
 COPY packages/game-types/package.json ./packages/game-types/
 COPY packages/queues/package.json ./packages/queues/
 COPY apps/worker/package.json ./apps/worker/

@@ -1,4 +1,4 @@
-import type { Message } from '../generated/index.js';
+import type { Message, OrderResult, Phase, Power } from '../generated/index.js';
 
 // The phase-wide side of ReadinessStatus, sent to everyone in the game when it changes.
 export interface ReadinessCounts {
@@ -8,6 +8,31 @@ export interface ReadinessCounts {
   affectedCount: number;
   graceActive: boolean;
   skipGraceVotes: number;
+}
+
+export interface PhaseResolved {
+  gameId: string;
+  resolvedPhaseId: string;
+  // Keyed by each order's unit; a build is keyed by its build site.
+  results: Partial<Record<string, OrderResult>>;
+  // The phase now open, or null when this resolution ended the game. Readiness is per player, so
+  // clients fetch it separately.
+  nextPhase: Omit<Phase, 'readiness'> | null;
+}
+
+// A human seat missed a phase; at 3 in a row it locks and defaults play for it.
+export interface CivilDisorderChanged {
+  gameId: string;
+  playerId: string;
+  afkCounter: number;
+  locked: boolean;
+}
+
+export interface GameEnded {
+  gameId: string;
+  status: 'finished' | 'abandoned';
+  // Set on a solo win; a finished game without one was drawn.
+  winnerPower: Power | null;
 }
 
 export interface ClientToServerEvents {
@@ -22,4 +47,7 @@ export interface ServerToClientEvents {
   'message:new': (message: Message) => void;
   'ready:changed': (counts: ReadinessCounts) => void;
   'skip-grace:changed': (counts: ReadinessCounts) => void;
+  'phase:resolved': (payload: PhaseResolved) => void;
+  'cd:changed': (payload: CivilDisorderChanged) => void;
+  'game:ended': (payload: GameEnded) => void;
 }

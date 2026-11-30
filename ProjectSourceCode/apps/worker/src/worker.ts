@@ -4,6 +4,12 @@ import {
   type AiTurnJobData,
   type BroadcastJobData,
   NOTIFICATIONS_QUEUE_NAME,
+  PHASE_CLOCK_QUEUE_NAME,
+  phaseClockBackoffMs,
+  type PhaseClockJobData,
+  RECONCILE_PHASES_JOB,
+  RESOLVE_PHASE_JOB,
+  type ResolvePhaseJobData,
 } from '@diplomacy/queues';
 import { type ConnectionOptions, type Job, type Queue, Worker } from 'bullmq';
 
@@ -31,6 +37,36 @@ export function createWorker(options: WorkerOptions): Worker<BroadcastJobData> {
       logger.warn({ jobName: job.name }, 'unknown job type, ignoring');
     },
     { connection: options.connection, ...IDLE_POLLING },
+  );
+}
+
+interface PhaseClockWorkerOptions {
+  connection: ConnectionOptions;
+  handleResolve: (job: Job<ResolvePhaseJobData>, token?: string) => Promise<void>;
+  handleReconcile: () => Promise<void>;
+}
+
+export function createPhaseClockWorker(
+  options: PhaseClockWorkerOptions,
+): Worker<PhaseClockJobData> {
+  return new Worker<PhaseClockJobData>(
+    PHASE_CLOCK_QUEUE_NAME,
+    async (job, token) => {
+      switch (job.name) {
+        case RESOLVE_PHASE_JOB:
+          return options.handleResolve(job as Job<ResolvePhaseJobData>, token);
+        case RECONCILE_PHASES_JOB:
+          return options.handleReconcile();
+      }
+      logger.warn({ jobName: job.name }, 'unknown job type, ignoring');
+    },
+    {
+      connection: options.connection,
+      // Phases of different games resolve independently; one phase's jobs serialize on its row lock.
+      concurrency: 4,
+      settings: { backoffStrategy: phaseClockBackoffMs },
+      ...IDLE_POLLING,
+    },
   );
 }
 

@@ -1,15 +1,13 @@
 import {
   cancelResolution,
   type ClockChange,
-  type createPhaseClockQueue,
+  type PhaseClockQueue,
   scheduleResolution,
   triggerDelayMs,
 } from '@diplomacy/queues';
 import Redis from 'ioredis';
 
 import { logger } from '../log.js';
-
-type PhaseClockQueue = ReturnType<typeof createPhaseClockQueue>;
 
 // Long enough for a healthy Redis round trip, short enough that an outage doesn't hold requests.
 const CLOCK_TIMEOUT_MS = 3_000;
@@ -70,7 +68,8 @@ export async function applyClockChange(pending: PendingClockChange): Promise<voi
 }
 
 // The database change has already committed, so a Redis failure or timeout is logged rather than
-// failing the request; the phase still holds its deadline and scheduler generation in Postgres.
+// failing the request. The phase keeps its deadline and scheduler generation in Postgres, and the
+// worker's reconcile arms it once it is overdue (DESIGN_DOC §10).
 async function guarded(phase: ClockPhase, work: (clock: PhaseClockQueue) => Promise<void>) {
   if (!queue) {
     return;

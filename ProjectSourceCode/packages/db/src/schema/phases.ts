@@ -77,8 +77,11 @@ export const phases = pgTable(
     // Phase history for a game, oldest first.
     index('phases_game_created_at_idx').on(table.gameId, table.createdAt),
 
-    // Efficiently find phases approaching their deadline.
-    index('phases_deadline_at_idx').on(table.deadlineAt),
+    // Overdue open phases for the worker's reconcile sweep. Partial, so resolved history (every
+    // row with a past deadline) never enters the scan.
+    index('phases_open_deadline_idx')
+      .on(table.deadlineAt)
+      .where(sql`${table.resolvedAt} IS NULL`),
 
     // Allows dependent tables to verify phase/game membership.
     uniqueIndex('phases_id_game_idx').on(table.id, table.gameId),

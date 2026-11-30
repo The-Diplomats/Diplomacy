@@ -105,22 +105,30 @@ services:
       dockerfile: apps/worker/Dockerfile
       target: dev
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     # AI mode (MOCK_AI, LLM_*) comes from apps/worker/.env; without it, AI turns are disabled.
     env_file:
       - path: ./apps/worker/.env
         required: false
     environment:
+      DATABASE_URL: postgres://diplomacy:diplomacy@postgres:5432/diplomacy
       REDIS_URL: redis://redis:6379
       LOG_LEVEL: info
       NODE_ENV: development
     volumes:
       - ./apps/worker/src:/app/apps/worker/src
+      - ./packages/adjudicator/dist:/app/packages/adjudicator/dist
       - ./packages/ai/dist:/app/packages/ai/dist
       - ./packages/ai/fixtures:/app/packages/ai/fixtures
       - ./packages/contracts/dist:/app/packages/contracts/dist
       - ./packages/contracts/api:/app/packages/contracts/api
+      - ./packages/db/dist:/app/packages/db/dist
+      - ./packages/game-types/dist:/app/packages/game-types/dist
       - ./packages/queues/dist:/app/packages/queues/dist
 
 volumes:
