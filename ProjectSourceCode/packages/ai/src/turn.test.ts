@@ -151,15 +151,33 @@ test('voiceFor gives the seven seats of a game seven different voices, dealt dif
   expect(firstSeat.size).toBe(AI_VOICES.length);
 });
 
-test('plainChat takes out dashes, semicolons and curly typography, not emoticons or ranges', () => {
+test('plainChat takes out machine typography and leaves what people type alone', () => {
   expect(plainChat('Venice is mine \u2014 back off; seriously')).toBe(
     'Venice is mine, back off, seriously',
   );
   expect(plainChat('deal\u2013done')).toBe('deal, done');
-  expect(plainChat('fine - whatever -- deal')).toBe('fine, whatever, deal');
   expect(plainChat('\u201cpeace\u201d? that\u2019s cute\u2026')).toBe('"peace"? that\'s cute...');
-  expect(plainChat('nice try ;) and lol ;P')).toBe('nice try ;) and lol ;P');
   expect(plainChat('from 1901\u20131902')).toBe('from 1901-1902');
-  expect(plainChat('a well-known move')).toBe('a well-known move');
   expect(plainChat('\u2014 trust me bro')).toBe('trust me bro');
+  expect(plainChat('wait \u2014')).toBe('wait');
+  expect(plainChat('Venice -> Tyrolia, ven->tyr and rom \u2192 apu')).toBe(
+    'Venice to Tyrolia, ven to tyr and rom to apu',
+  );
+  expect(plainChat('-> go team')).toBe('go team');
+  const untouched = [
+    'lol - jk',
+    'fine -- whatever',
+    'from 1901 - 1902',
+    '10 - 5 = 5',
+    'a well-known move',
+    'nice try ;) and lol ;P',
+    'sad ;-;',
+    'ok,',
+    ', ok',
+    'hmm,, ok',
+    'plan: take Tri',
+  ];
+  for (const text of untouched) {
+    expect(plainChat(text), text).toBe(text);
+  }
 });

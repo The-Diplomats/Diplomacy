@@ -135,6 +135,20 @@ describe('POST /games/:gameId/messages', () => {
     expect(dmRes.status).toBe(400);
   });
 
+  test('refuses a message that is only invisible characters, in public and DMs', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    const playerId = await seatPlayer(gameId, user.userId);
+
+    const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: '\u200b' });
+    const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
+      text: '\u200b\u2060 ',
+    });
+
+    expect(publicRes.status).toBe(400);
+    expect(dmRes.status).toBe(400);
+  });
+
   test('refuses a message over 2000 characters before the profanity filter sees it', async () => {
     const gameId = await createTestGame();
     const user = await signedInUser();

@@ -1,5 +1,7 @@
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from 'obscenity';
 
+import { stripInvisible } from './messages.js';
+
 // Its own entry point, so the frontend doesn't bundle the word list with the rest of contracts.
 
 // obscenity's English list covers profanity and slurs; its transformers catch l33t-speak and
@@ -8,9 +10,6 @@ const matcher = new RegExpMatcher({
   ...englishDataset.build(),
   ...englishRecommendedTransformers,
 });
-
-// Zero-width characters and the soft hyphen, which hide a word from the matcher without showing.
-const INVISIBLE = new Set([0xad, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
@@ -21,9 +20,7 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
  * a match inside a word already masked is skipped, so no character is widened over twice.
  */
 export function maskProfanity(raw: string): string {
-  const text = Array.from(raw)
-    .filter((character) => !INVISIBLE.has(character.codePointAt(0) ?? 0))
-    .join('');
+  const text = stripInvisible(raw);
   const characters = text.split('');
   let maskedThrough = -1;
   for (const { startIndex, endIndex } of matcher.getAllMatches(text, true)) {
