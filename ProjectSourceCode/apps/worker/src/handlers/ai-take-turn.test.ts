@@ -53,12 +53,20 @@ beforeEach(() => {
   emitted.length = 0;
 });
 
+// Redis and Postgres are cleaned up independently, so one failing still closes the other; the first
+// error is rethrown for Vitest to report.
 afterAll(async () => {
-  await clock.obliterate({ force: true });
-  await clock.close();
-  connection.disconnect();
-  await deleteSeeded(db, seeded);
-  await db.$client.end();
+  const results = await Promise.allSettled([
+    clock.obliterate({ force: true }).finally(async () => {
+      await clock.close();
+      connection.disconnect();
+    }),
+    deleteSeeded(db, seeded).finally(() => db.$client.end()),
+  ]);
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) {
+    throw failed.reason;
+  }
 });
 
 describe('ai-take-turn', () => {
@@ -143,10 +151,46 @@ describe('ai-take-turn', () => {
     const llm = scripted([answer([move('ven', 'tyr')], 'once')]);
 
     await handler(llm)(job(game, 'italy'));
+    const written = await turnRows(game, 'italy');
     await handler(llm)(job(game, 'italy'));
 
     expect(llm.requests).toHaveLength(1);
     expect(emitted).toHaveLength(1);
+    expect(await turnRows(game, 'italy')).toEqual(written);
+  });
+
+  test('an answer without the turn’s shape counts as a failed attempt', async () => {
+    const game = await seed();
+    const llm = scripted([
+      { orders: [] } as unknown as AiTurnAnswer,
+      answer([move('ven', 'tyr')], 'shaped'),
+    ]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(2);
+    expect(await notesOf(game, 'italy')).toBe('shaped');
+  });
+
+  test('a clock swap that fails after the commit fails the job, and the retry arms grace', async () => {
+    const game = await seed();
+    for (const power of [...HUMANS, 'austria', 'russia', 'turkey'] as const) {
+      await setReady(game, power);
+    }
+    const unreachable = {
+      remove: () => Promise.reject(new Error('redis unreachable')),
+      add: () => Promise.reject(new Error('redis unreachable')),
+    } as unknown as PhaseClockQueue;
+
+    await expect(
+      createAiTurnHandler({ db, llm: null, clock: unreachable, emitter })(job(game, 'italy')),
+    ).rejects.toThrow('swapping the phase clock job');
+    expect(await isReady(game, 'italy')).toBe(true);
+    expect(emitted).toHaveLength(1);
+
+    await handler(null)(job(game, 'italy'));
+
+    expect(await armedFor(game)).toEqual([`grace-${game.phaseId}-1`]);
   });
 
   test('a turn for a phase that already resolved does nothing', async () => {
@@ -373,3 +417,16 @@ describe('the legal order list', () => {
     expect(await ordersOf(game, 'italy')).toHaveLength(2);
   });
 });
+
+// Everything a turn writes, to compare before and after a replay.
+async function turnRows(game: SeededGame, power: Power) {
+  const seat = seatOf(game, power);
+  return {
+    orders: await db.select().from(orders).where(eq(orders.playerId, seat)),
+    memory: await db
+      .select()
+      .from(aiMemory)
+      .where(and(eq(aiMemory.gameId, game.gameId), eq(aiMemory.power, power))),
+    readiness: await db.select().from(phaseReadiness).where(eq(phaseReadiness.playerId, seat)),
+  };
+}

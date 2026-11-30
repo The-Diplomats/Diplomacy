@@ -42,8 +42,9 @@ Worker jobs **must be safe to run twice** — BullMQ retries on failure, and sta
   `throw new DelayedError()` keeps the same job id. Re-adding the id would be swallowed by the running job.
 - **Lock the phase before the game**, and the game `FOR NO KEY UPDATE`, as `resolve-phase` does. A path that locks them
   the other way round can deadlock with a resolution.
-- **After commit, a failed queue call is logged, not thrown.** A retry would find the phase resolved and do nothing;
-  `reconcile-phases` arms the phase once it is overdue.
+- **After commit, a failed queue call is logged, not thrown,** when a retry can't repair it: a retried resolution finds
+  the phase resolved and does nothing, so `reconcile-phases` arms the phase once it is overdue. An AI turn is the
+  exception: its retry finds the turn taken and re-arms the clock, so a failed clock swap is thrown.
 - **Throw what a retry can't fix as is.** `retryByErrorMs` (both job queues) retries transient errors
   (`isTransientError`) until the service is back and stops anything else after 5 attempts. Don't wrap a connection error
   in a new error without `cause`, or it stops being recognised as transient.

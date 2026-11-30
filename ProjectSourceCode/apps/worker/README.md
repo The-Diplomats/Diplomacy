@@ -48,14 +48,15 @@ Consumes jobs from the `notifications`, `ai-turns` and `phase-clock` queues defi
 
 - `broadcast` (`notifications`): emits a typed Socket.IO event to all connected clients via `@socket.io/redis-emitter`.
   Event name and payload are typed against `ServerToClientEvents` from `@diplomacy/contracts`.
-- `ai-take-turn` (`ai-turns`): one AI power's turn in one phase, queued 1 to 10 minutes after the phase opens. Reads the
-  board, last phase, the AI's notes and the chat it can see, offers the LLM the power's legal orders (the same list the
-  UI shows a human; the answer schema allows nothing else), checks the chosen set with `validateOrders` and sends
-  rejected ones back with the reasons (3 attempts). Commits the orders and notes with the AI marked ready, emits
-  `ready:changed`, and swaps the phase-clock job when that changes the trigger. With no usable answer, AI disabled or
-  the daily token budget used up, it commits no orders and the phase defaults stand in. An unreachable database or Redis
-  is retried until it is back, the same backoff as `resolve-phase`. One job at a time; a provider 429 pauses the queue
-  for its `retry-after` and requeues the job without using an attempt.
+- `ai-take-turn` (`ai-turns`): one AI power's turn in one phase, queued when the phase opens and run after a random 1 to
+  10 minutes; a deadline less than 15 minutes away shortens that delay, down to none. Reads the board, last phase, the
+  AI's notes and the chat it can see, offers the LLM the power's legal orders (the same list the UI shows a human; the
+  answer schema allows nothing else), checks the chosen set with `validateOrders` and sends rejected ones back with the
+  reasons (3 attempts). Commits the orders and notes with the AI marked ready, emits `ready:changed`, and swaps the
+  phase-clock job when that changes the trigger. With no usable answer, AI disabled or the daily token budget used up,
+  it commits no orders and the phase defaults stand in. An unreachable database or Redis is retried until it is back,
+  the same backoff as `resolve-phase`. One job at a time; a provider 429 pauses the queue for its `retry-after` and
+  requeues the job without using an attempt.
 - `resolve-phase` (`phase-clock`): resolves one phase under its row lock. Drops a job whose generation is stale, delays
   a deadline job that fired early, fills in default orders, adjudicates, counts missed phases (3 in a row lock a human
   seat; sending orders or being ready resets the count), then either ends the game (solo win, or fewer than 2 unlocked

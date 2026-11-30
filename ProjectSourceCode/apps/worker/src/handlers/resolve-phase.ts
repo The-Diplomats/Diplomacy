@@ -108,7 +108,6 @@ export function createResolvePhaseHandler(deps: ResolvePhaseDeps) {
       case 'resolved': {
         if (outcome.next) {
           await arm(deps.clock, outcome.next);
-          await queueTurns(deps.aiTurns, outcome.next);
         }
         const room = deps.emitter.to(gameRoom(gameId));
         room.emit('phase:resolved', outcome.resolved);
@@ -117,6 +116,11 @@ export function createResolvePhaseHandler(deps: ResolvePhaseDeps) {
         }
         if (outcome.ended) {
           room.emit('game:ended', outcome.ended);
+        }
+        // After the events: AI turns start minutes later anyway, and a stalled Redis call here
+        // shouldn't hold back the players' notifications.
+        if (outcome.next) {
+          await queueTurns(deps.aiTurns, outcome.next);
         }
         logger.info(
           {

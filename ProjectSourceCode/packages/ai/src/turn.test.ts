@@ -5,6 +5,7 @@ import {
   type AiTurnAnswer,
   buildTurnRequest,
   describeOrder,
+  isTurnAnswer,
   retryTurnRequest,
   type TurnContext,
   turnSchema,
@@ -90,6 +91,7 @@ test('every object in the schema is strict, also with nothing to choose from', (
   visit(turnSchema(['par hold']));
   visit(turnSchema([]));
   expect(objects).toHaveLength(2);
+  expect(turnSchema([])).toMatchObject({ properties: { orders: { maxItems: 0 } } });
   for (const object of objects) {
     expect(object.additionalProperties).toBe(false);
     expect(new Set(object.required as string[])).toEqual(
@@ -115,4 +117,11 @@ test('describeOrder reads like the board notation', () => {
   expect(describeOrder({ unit: 'bre', action: 'build', unitType: 'fleet' })).toBe(
     'build fleet bre',
   );
+});
+
+test('isTurnAnswer accepts only a list of order strings with notes', () => {
+  expect(isTurnAnswer({ orders: ['par hold'], memory: '' })).toBe(true);
+  expect(isTurnAnswer({ orders: [] })).toBe(false);
+  expect(isTurnAnswer({ orders: [1], memory: '' })).toBe(false);
+  expect(isTurnAnswer(null)).toBe(false);
 });

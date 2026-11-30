@@ -97,9 +97,10 @@ export function createAiTurnsWorker(options: AiTurnsWorkerOptions): Worker<AiTur
       connection: options.connection,
       // One turn at a time keeps bursts under the provider's per-minute limits.
       concurrency: 1,
-      // A turn makes up to 3 LLM calls, so 10 turns a minute stays within Groq's free plan of 30
-      // requests a minute. BullMQ only honors a queue.rateLimit cooldown across workers when a
-      // limiter is set.
+      // Caps how many turns start a minute, not LLM calls: a turn makes up to 3 calls and they can
+      // land in the next window. Groq's 429 and the queue.rateLimit pause below are what keep the
+      // call rate within its limits; BullMQ only honors that pause across workers when a limiter
+      // is set.
       limiter: { max: AI_TURNS_PER_MINUTE, duration: 60_000 },
       settings: { backoffStrategy: retryByErrorMs },
       ...IDLE_POLLING,

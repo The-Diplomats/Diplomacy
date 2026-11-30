@@ -4,6 +4,7 @@ import {
   type AiTurnAnswer,
   buildTurnRequest,
   describeOrder,
+  isTurnAnswer,
   type LlmClient,
   LlmRateLimitError,
   retryTurnRequest,
@@ -82,7 +83,7 @@ interface Decision {
   readonly orders: Order[];
   readonly memory: string;
   // Where the orders came from; anything but `llm` means the phase defaults stand in.
-  readonly source: 'llm' | 'disabled' | 'budget' | 'fallback';
+  readonly source: 'llm' | 'disabled' | 'budget' | 'fallback' | 'nothing to order';
   readonly attempts: number;
 }
 
@@ -133,9 +134,6 @@ export function createAiTurnHandler(deps: AiTurnDeps) {
       return;
     }
 
-    if (commit.clock) {
-      await swapClock(deps.clock, commit.clock);
-    }
     deps.emitter.to(gameRoom(job.data.gameId)).emit('ready:changed', readinessCounts(commit.after));
     logger.info(
       {
@@ -146,6 +144,9 @@ export function createAiTurnHandler(deps: AiTurnDeps) {
       },
       'ai turn committed',
     );
+    if (commit.clock) {
+      await swapClock(deps.clock, commit.clock);
+    }
   };
 }
 
@@ -225,11 +226,14 @@ async function decide(
   if (!llm) {
     return { ...keep, source: 'disabled', attempts: 0 };
   }
+  if (turn.legal.size === 0) {
+    return { ...keep, source: 'nothing to order', attempts: 0 };
+  }
   let request: StructuredRequest = buildTurnRequest(turn.context);
   for (let attempt = 1; attempt <= AI_TURN_ATTEMPTS; attempt += 1) {
-    let answer: AiTurnAnswer;
+    let answer: unknown;
     try {
-      ({ data: answer } = await llm.complete<AiTurnAnswer>(request));
+      ({ data: answer } = await llm.complete<unknown>(request));
     } catch (err) {
       if (err instanceof LlmRateLimitError) {
         throw err;
@@ -239,6 +243,11 @@ async function decide(
         return { ...keep, source: 'budget', attempts: attempt - 1 };
       }
       logger.warn({ ...context, err, attempt }, 'ai turn llm call failed');
+      continue;
+    }
+    // A host that doesn't enforce strict mode can return any JSON.
+    if (!isTurnAnswer(answer)) {
+      logger.warn({ ...context, attempt }, 'ai turn answer is not an orders and memory object');
       continue;
     }
     const checked = checkAnswer(turn, answer);
@@ -337,27 +346,23 @@ async function commitTurn(
 
 // The turn has committed, so a Redis failure is logged rather than retried; reconcile arms the
 // phase once it is overdue.
+// Unlike a resolution, a committed turn can repair its clock on retry: a failure here fails the job,
+// and the retry finds the turn taken and re-arms the live trigger (rearm). Redis being down is
+// transient, so the job retries until it is back.
 async function swapClock(clock: PhaseClockQueue, pending: PendingClock): Promise<void> {
   const { phase, change, previousGen, nextGen } = pending;
   try {
     await swapResolution(clock, phase, change, previousGen, nextGen);
   } catch (err) {
-    logger.error(
-      { err, gameId: phase.gameId, phaseId: phase.id, change },
-      'phase clock update failed; reconcile arms it once overdue',
-    );
+    throw new Error(`swapping the phase clock job for phase ${phase.id} failed`, { cause: err });
   }
 }
 
 // Arms the live trigger unless its job is already pending; a no-op in the usual replay.
 async function rearm(clock: PhaseClockQueue, phase: PhaseRow, trigger: ResolveTrigger) {
   const data = { gameId: phase.gameId, phaseId: phase.id, trigger, gen: phase.schedulerGen };
-  try {
-    if (await ensureResolution(clock, data, triggerDelayMs(trigger, phase.deadlineAt))) {
-      logger.warn(data, 'replayed ai turn found its phase without a resolve job; armed it');
-    }
-  } catch (err) {
-    logger.error({ err, ...data }, 'phase clock update failed; reconcile arms it once overdue');
+  if (await ensureResolution(clock, data, triggerDelayMs(trigger, phase.deadlineAt))) {
+    logger.warn(data, 'replayed ai turn found its phase without a resolve job; armed it');
   }
 }
 
