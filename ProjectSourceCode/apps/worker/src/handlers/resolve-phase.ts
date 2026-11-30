@@ -19,10 +19,13 @@ import {
 } from '@diplomacy/db';
 import type { Order, Power } from '@diplomacy/game-types';
 import {
+  aiPowersToAct,
+  type AiTurnsQueue,
   ensureResolution,
   liveTrigger,
   type PhaseClockQueue,
   phaseDeadlineAt,
+  queueAiTurns,
   type ResolvePhaseJobData,
   type ResolveTrigger,
   summarizeReadiness,
@@ -43,6 +46,7 @@ const MIN_ACTIVE_HUMANS = 2;
 export interface ResolvePhaseDeps {
   db: DbClient;
   clock: PhaseClockQueue;
+  aiTurns: AiTurnsQueue;
   emitter: DiplomacyEmitter;
   now?: () => Date;
 }
@@ -50,6 +54,11 @@ export interface ResolvePhaseDeps {
 interface NextPhase {
   readonly phase: PhaseRow;
   readonly trigger: ResolveTrigger;
+}
+
+interface OpenedPhase extends NextPhase {
+  // AI powers with a decision in the new phase, each needing a turn.
+  readonly aiPowers: readonly Power[];
 }
 
 type Outcome =
@@ -61,7 +70,7 @@ type Outcome =
       resolved: PhaseResolved;
       civilDisorder: CivilDisorderChanged[];
       ended: GameEnded | null;
-      next: NextPhase | null;
+      next: OpenedPhase | null;
     };
 
 /**
@@ -107,6 +116,11 @@ export function createResolvePhaseHandler(deps: ResolvePhaseDeps) {
         }
         if (outcome.ended) {
           room.emit('game:ended', outcome.ended);
+        }
+        // After the events: AI turns start minutes later anyway, and a stalled Redis call here
+        // shouldn't hold back the players' notifications.
+        if (outcome.next) {
+          await queueTurns(deps.aiTurns, outcome.next);
         }
         logger.info(
           {
@@ -264,6 +278,7 @@ async function resolveLocked(
   if (!next) {
     throw new Error(`Phase ${phase.id} resolved but its successor wasn't created`);
   }
+  const nextSummary = summarizeReadiness(next, seatsAfter, []);
   return {
     kind: 'resolved',
     resolved: {
@@ -274,7 +289,11 @@ async function resolveLocked(
     },
     civilDisorder,
     ended: null,
-    next: { phase: next, trigger: liveTrigger(summarizeReadiness(next, seatsAfter, [])) },
+    next: {
+      phase: next,
+      trigger: liveTrigger(nextSummary),
+      aiPowers: aiPowersToAct(nextSummary, seatsAfter),
+    },
   };
 }
 
@@ -288,6 +307,22 @@ async function arm(clock: PhaseClockQueue, { phase, trigger }: NextPhase): Promi
     await ensureResolution(clock, data, triggerDelayMs(trigger, phase.deadlineAt));
   } catch (err) {
     logger.error({ err, ...data }, 'arming the phase clock failed; reconcile arms it once overdue');
+  }
+}
+
+// Also after commit: a turn that can't be queued leaves that AI to the phase defaults at the
+// deadline.
+async function queueTurns(aiTurns: AiTurnsQueue, next: OpenedPhase): Promise<void> {
+  if (next.aiPowers.length === 0) {
+    return;
+  }
+  try {
+    await queueAiTurns(aiTurns, next.phase, next.aiPowers);
+  } catch (err) {
+    logger.error(
+      { err, gameId: next.phase.gameId, phaseId: next.phase.id, powers: next.aiPowers },
+      'queueing ai turns failed; those powers take the phase defaults',
+    );
   }
 }
 

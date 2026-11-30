@@ -1,7 +1,7 @@
 # @diplomacy/ai
 
-LLM client for AI turns: strict structured output against any OpenAI-compatible host, plus a fixture-backed mock. No
-database or Redis.
+LLM client for AI turns: strict structured output against any OpenAI-compatible host, the AI turn's prompt and answer
+schema, plus a fixture-backed mock. No database or Redis.
 
 ```ts
 import { createLlmClient, readLlmConfig } from '@diplomacy/ai';
@@ -11,7 +11,14 @@ const { data, usage } = await llm.complete<Result>({ name, schema, messages, max
 ```
 
 Config: `LLM_API_KEY`, `LLM_BASE_URL` (default `https://api.groq.com/openai/v1`), `LLM_MODEL` (default
-`openai/gpt-oss-20b`). The client never retries; a 429 throws `LlmRateLimitError` with `retryAfterMs`.
+`openai/gpt-oss-120b`). The client never retries; a 429 throws `LlmRateLimitError` with `retryAfterMs`, and an unusable
+answer (cut off, not JSON, or rejected by the host's own schema check) throws `LlmResponseError`.
+
+AI turns (`turn.ts`): `buildTurnRequest(context)` turns a plain `TurnContext` (board, the power's legal orders, last
+phase, notes, visible chat) into a request whose `ai_turn` schema only allows those orders, each written as
+`describeOrder` writes it; `retryTurnRequest` adds a rejected answer and the reasons. The rules come first and never
+change, so the host can cache them. Chat goes inside `<untrusted_chat>` with `<` and `>` escaped, so a message can't
+close the block.
 
 Mock: `createMockLlmServer(baseUrl)` from `@diplomacy/ai/mock` answers with `fixtures/llm/<schema name>.json`.
 

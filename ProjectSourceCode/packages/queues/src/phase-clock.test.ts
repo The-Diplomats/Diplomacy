@@ -1,26 +1,34 @@
 import { initialBoard } from '@diplomacy/adjudicator';
 import { describe, expect, test } from 'vitest';
 
+import { AI_TURN_DEADLINE_BUFFER_MS, aiTurnDelayMs } from './ai-turns.js';
 import {
   GRACE_PERIOD_MS,
   liveTrigger,
-  PERMANENT_ERROR_ATTEMPTS,
-  PHASE_CLOCK_BACKOFF,
-  phaseClockBackoffMs,
   phaseDeadlineAt,
   planClockChange,
   resolveJobId,
   triggerDelayMs,
 } from './phase-clock.js';
-import { type ReadinessRow, type ReadinessSeat, summarizeReadiness } from './readiness.js';
-import { isTransientError } from './retry.js';
+import {
+  aiPowersToAct,
+  type ReadinessRow,
+  type ReadinessSeat,
+  summarizeReadiness,
+} from './readiness.js';
+import {
+  isTransientError,
+  PERMANENT_ERROR_ATTEMPTS,
+  RETRY_BY_ERROR,
+  retryByErrorMs,
+} from './retry.js';
 
 const phase = { id: 'phase-1', gameId: 'game-1', boardState: initialBoard() };
 
 const seats: ReadinessSeat[] = [
-  { id: 'england', power: 'england', locked: false },
-  { id: 'france', power: 'france', locked: false },
-  { id: 'germany', power: 'germany', locked: true },
+  { id: 'england', power: 'england', locked: false, isAi: false },
+  { id: 'france', power: 'france', locked: false, isAi: false },
+  { id: 'germany', power: 'germany', locked: true, isAi: false },
 ];
 
 function summary(rows: ReadinessRow[]) {
@@ -49,9 +57,46 @@ describe('liveTrigger', () => {
     expect(liveTrigger(summary([ready('england', true), ready('france', true)]))).toBe('immediate');
   });
 
+  test('counts a ready AI as voting to skip once grace opens, not before', () => {
+    const withAi = [...seats, { id: 'italy', power: 'italy' as const, locked: false, isAi: true }];
+    const aiOnly = summarizeReadiness(phase, withAi, [ready('italy')]);
+    expect(aiOnly.skipGraceVoters.size).toBe(0);
+    const rows = [ready('england', true), ready('france', true), ready('italy')];
+    expect(liveTrigger(summarizeReadiness(phase, withAi, rows))).toBe('immediate');
+  });
+
   test('resolves at once when only locked seats have decisions', () => {
     const nobody = summarizeReadiness(phase, [], []);
     expect(liveTrigger(nobody)).toBe('immediate');
+  });
+});
+
+describe('aiPowersToAct', () => {
+  test('lists the unlocked AI powers with a decision', () => {
+    const withAi: ReadinessSeat[] = [
+      ...seats,
+      { id: 'italy', power: 'italy', locked: false, isAi: true },
+      { id: 'turkey', power: 'turkey', locked: true, isAi: true },
+    ];
+    expect(aiPowersToAct(summarizeReadiness(phase, withAi, []), withAi)).toEqual(['italy']);
+  });
+});
+
+describe('aiTurnDelayMs', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const inHours = (hours: number) => new Date(now.getTime() + hours * 3_600_000);
+
+  test('picks a moment between 1 and 10 minutes after the phase opens', () => {
+    expect(aiTurnDelayMs(inHours(24), now, () => 0)).toBe(60_000);
+    expect(aiTurnDelayMs(inHours(24), now, () => 1)).toBe(600_000);
+  });
+
+  test('leaves the buffer before a short deadline, and goes at once without room', () => {
+    const inEightMinutes = new Date(now.getTime() + 8 * 60_000);
+    expect(aiTurnDelayMs(inEightMinutes, now, () => 1)).toBe(
+      8 * 60_000 - AI_TURN_DEADLINE_BUFFER_MS,
+    );
+    expect(aiTurnDelayMs(new Date(now.getTime() + 60_000), now, () => 0.5)).toBe(0);
   });
 });
 
@@ -65,13 +110,13 @@ describe('phaseDeadlineAt', () => {
   });
 });
 
-describe('phaseClockBackoffMs', () => {
+describe('retryByErrorMs', () => {
   const unreachable = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
 
   test('retries an unreachable service forever, doubling from 5 s up to 5 minutes', () => {
     const ceilings = [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000];
     [1, 2, 3, 4, 5, 6, 7, 500].forEach((attemptsMade, index) => {
-      const delay = phaseClockBackoffMs(attemptsMade, PHASE_CLOCK_BACKOFF, unreachable);
+      const delay = retryByErrorMs(attemptsMade, RETRY_BY_ERROR, unreachable);
       const ceiling = ceilings[index] ?? 0;
       // Jitter takes up to a fifth off, never adds.
       expect(delay).toBeLessThanOrEqual(ceiling);
@@ -82,7 +127,7 @@ describe('phaseClockBackoffMs', () => {
   test('stops retrying an error a retry won’t fix', () => {
     const bug = new TypeError("Cannot read properties of undefined (reading 'units')");
     const delays = [1, 2, 3, 4, 5].map((attemptsMade) =>
-      phaseClockBackoffMs(attemptsMade, PHASE_CLOCK_BACKOFF, bug),
+      retryByErrorMs(attemptsMade, RETRY_BY_ERROR, bug),
     );
     expect(delays.slice(0, 4).every((delay) => delay > 0)).toBe(true);
     expect(delays[PERMANENT_ERROR_ATTEMPTS - 1]).toBe(-1);

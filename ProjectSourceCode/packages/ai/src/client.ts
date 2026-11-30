@@ -1,4 +1,4 @@
-import OpenAI, { RateLimitError } from 'openai';
+import OpenAI, { BadRequestError, RateLimitError } from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 
 import type { LlmConfig } from './config.js';
@@ -60,6 +60,10 @@ export function createLlmClient(config: LlmConfig): LlmClient {
       } catch (error) {
         if (error instanceof RateLimitError) {
           throw new LlmRateLimitError(retryAfterMs(error.headers));
+        }
+        // Groq checks strict output itself and now and then rejects the model's own answer.
+        if (error instanceof BadRequestError && error.code === 'json_validate_failed') {
+          throw new LlmResponseError('LLM answer failed schema validation', undefined, 0);
         }
         throw error;
       }

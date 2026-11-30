@@ -50,15 +50,20 @@ const worker = createWorker({
   handleBroadcast,
 });
 const aiTurnsQueue = createAiTurnsQueue(bullmqConnection);
+const clockQueue = createPhaseClockQueue(bullmqConnection);
 const aiTurnsWorker = createAiTurnsWorker({
   connection: bullmqConnection,
   queue: aiTurnsQueue,
-  handleAiTurn: createAiTurnHandler(ai.llm),
+  handleAiTurn: createAiTurnHandler({ db, llm: ai.llm, clock: clockQueue, emitter }),
 });
-const clockQueue = createPhaseClockQueue(bullmqConnection);
 const clockWorker = createPhaseClockWorker({
   connection: bullmqConnection,
-  handleResolve: createResolvePhaseHandler({ db, clock: clockQueue, emitter }),
+  handleResolve: createResolvePhaseHandler({
+    db,
+    clock: clockQueue,
+    aiTurns: aiTurnsQueue,
+    emitter,
+  }),
   handleReconcile: createReconcilePhasesHandler({ db, clock: clockQueue }),
 });
 

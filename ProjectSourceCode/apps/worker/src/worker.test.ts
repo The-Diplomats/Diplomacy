@@ -1,5 +1,10 @@
 import { LlmRateLimitError } from '@diplomacy/ai';
-import { addAiTurn, type AiTurnJobData, createAiTurnsQueue } from '@diplomacy/queues';
+import {
+  AI_TURN_JOB,
+  type AiTurnJobData,
+  aiTurnJobId,
+  createAiTurnsQueue,
+} from '@diplomacy/queues';
 import { type Job, type Queue, type Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -47,7 +52,7 @@ describe.skipIf(!redisUrl?.trim())('ai-turns worker', () => {
     });
     const data: AiTurnJobData = { gameId: 'game-1', phaseId: 'phase-1', power: 'france' };
 
-    await addAiTurn(queue, data);
+    await queue.add(AI_TURN_JOB, data, { jobId: aiTurnJobId(data) });
     const job = await completed;
 
     expect(callTimes).toHaveLength(2);

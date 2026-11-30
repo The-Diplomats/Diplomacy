@@ -2,7 +2,7 @@ import type { PhaseType } from '@diplomacy/game-types';
 import { type ConnectionOptions, Queue } from 'bullmq';
 
 import { isGraceActive, isSkipUnanimous, type ReadinessSummary } from './readiness.js';
-import { isTransientError } from './retry.js';
+import { RETRY_BY_ERROR } from './retry.js';
 
 export const PHASE_CLOCK_QUEUE_NAME = 'phase-clock';
 
@@ -16,16 +16,6 @@ export const RECONCILE_PHASES_JOB = 'reconcile-phases';
 export const RECONCILE_INTERVAL_MS = 24 * 60 * 60_000;
 
 export const GRACE_PERIOD_MS = 30_000;
-
-// Retries depend on the error (phaseClockBackoffMs): an unreachable service is retried until it
-// returns, anything else a few times before the job fails.
-export const PHASE_CLOCK_BACKOFF = 'by-error';
-const FIRST_RETRY_MS = 5_000;
-const MAX_RETRY_MS = 5 * 60_000;
-// Each delay is drawn from its last 20%, so jobs that failed together don't all retry together.
-const RETRY_JITTER = 0.2;
-// Attempts allowed for an error a retry won't fix, before the job fails and is logged.
-export const PERMANENT_ERROR_ATTEMPTS = 5;
 
 // What fires the resolve job: the phase deadline, the end of the grace window after everyone who
 // must act is ready, or a unanimous vote to skip that window.
@@ -57,32 +47,16 @@ export function createPhaseClockQueue(
   return new Queue<PhaseClockJobData>(PHASE_CLOCK_QUEUE_NAME, {
     connection,
     prefix: options.prefix,
-    // phaseClockBackoffMs decides when retries stop, so attempts never run out on their own; the
+    // retryByErrorMs decides when retries stop, so attempts never run out on their own; the
     // handler is idempotent (DESIGN_DOC §10). Workers must register it for this backoff type.
     // Failed jobs are kept as the dead-letter list the logs and runbook point to.
     defaultJobOptions: {
       attempts: Number.MAX_SAFE_INTEGER,
-      backoff: { type: PHASE_CLOCK_BACKOFF },
+      backoff: { type: RETRY_BY_ERROR },
       removeOnComplete: true,
       removeOnFail: 1000,
     },
   });
-}
-
-/**
- * BullMQ backoff for phase-clock jobs, given how many attempts have failed and the last error.
- * A transient error (database or Redis unreachable, deadlock) is retried indefinitely: the
- * attempt fails before doing work, so it costs almost nothing, and the job finishes once the
- * service is back. Any other error is a bug or bad data that retrying won't fix and every attempt
- * would wake the database for, so after PERMANENT_ERROR_ATTEMPTS it returns -1 and BullMQ fails
- * the job. Delays run 5 s, doubling, capped at 5 minutes, with jitter.
- */
-export function phaseClockBackoffMs(attemptsMade: number, _type?: string, err?: Error): number {
-  if (!isTransientError(err) && attemptsMade >= PERMANENT_ERROR_ATTEMPTS) {
-    return -1;
-  }
-  const delay = Math.min(FIRST_RETRY_MS * 2 ** Math.max(0, attemptsMade - 1), MAX_RETRY_MS);
-  return Math.round(delay * (1 - RETRY_JITTER * Math.random()));
 }
 
 export async function requestReconcile(queue: PhaseClockQueue): Promise<void> {
@@ -172,6 +146,26 @@ export async function ensureResolution(
   }
   await scheduleResolution(queue, data, delayMs);
   return true;
+}
+
+/**
+ * Replaces the armed job after a readiness change flipped the trigger: the old job at
+ * `previousGen` goes, the new trigger is armed at `nextGen`, which the change already committed.
+ */
+export async function swapResolution(
+  queue: PhaseClockQueue,
+  phase: { readonly id: string; readonly gameId: string; readonly deadlineAt: Date },
+  change: ClockChange,
+  previousGen: number,
+  nextGen: number,
+): Promise<void> {
+  const job = { gameId: phase.gameId, phaseId: phase.id };
+  await cancelResolution(queue, { ...job, trigger: change.from, gen: previousGen });
+  await scheduleResolution(
+    queue,
+    { ...job, trigger: change.to, gen: nextGen },
+    triggerDelayMs(change.to, phase.deadlineAt),
+  );
 }
 
 /**
