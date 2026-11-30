@@ -1,6 +1,7 @@
 // Chat rules every sender goes through, players over HTTP and AI powers in the worker alike.
 
-// Matches SendMessageRequest.text maxLength; normalising can lengthen text, so it is checked again.
+// Matches SendMessageRequest.text maxLength, counted in characters (code points) as the API counts
+// them; normalising can lengthen text, so it is checked again.
 export const MESSAGE_MAX_LENGTH = 2000;
 
 export type MessageTextCheck =
@@ -10,20 +11,29 @@ export type MessageTextCheck =
 // stored in Postgres text at all.
 const CONTROL = /(?![\t\n\r])\p{Cc}/u;
 
-// Unicode format characters (category Cf): zero-width spaces, direction marks and overrides, the
-// soft hyphen, tag characters. They show nothing but can hide or reorder words. The zero-width
-// joiner is kept only where it joins emoji into one, as in family or profession emoji.
-const FORMAT = /(?!\u200d)\p{Cf}/gu;
-const STRAY_JOINER =
-  /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d|\u200d(?!\p{Extended_Pictographic})/gu;
+// Unicode's own list of characters that render as nothing (zero-width spaces and joiners,
+// direction marks, the combining grapheme joiner, variation selectors, tag characters, fillers).
+const IGNORABLE = /^\p{Default_Ignorable_Code_Point}$/u;
+const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
+const ZERO_WIDTH_JOINER = 0x200d;
 
 /**
  * The form chat text is checked and stored in, following Unicode's guidance for user text (UTS
  * #39, TR36): NFKC folds look-alike forms such as full-width or styled letters into plain ones, and
- * format characters are removed, so filters see what readers see. Idempotent.
+ * characters that render as nothing are removed, so filters see what readers see. NFKC runs again
+ * after the removal, since characters either side of a removed one can then combine. Idempotent.
  */
 export function normalizeChatText(text: string): string {
-  return text.normalize('NFKC').replace(STRAY_JOINER, '').replace(FORMAT, '');
+  return dropIgnorable(text.normalize('NFKC')).normalize('NFKC');
+}
+
+/** The length the API's maxLength counts: characters, so an emoji is one, not two. */
+export function characterCount(text: string): number {
+  let count = 0;
+  for (const _character of text) {
+    count += 1;
+  }
+  return count;
 }
 
 /**
@@ -38,8 +48,38 @@ export function checkMessageText(raw: string): MessageTextCheck {
   if (text.length === 0) {
     return { ok: false, problem: 'Message cannot be empty.' };
   }
-  if (text.length > MESSAGE_MAX_LENGTH) {
+  if (characterCount(text) > MESSAGE_MAX_LENGTH) {
     return { ok: false, problem: `Message can't be longer than ${MESSAGE_MAX_LENGTH} characters.` };
   }
   return { ok: true, text };
+}
+
+/**
+ * Removes ignorable characters except where an emoji needs them: a variation selector or tag
+ * character right after an emoji (presentation, subdivision flags like England's) and a zero-width
+ * joiner between two emoji (family, profession emoji). One pass, so linear in the length.
+ */
+function dropIgnorable(text: string): string {
+  const characters = Array.from(text);
+  const kept: string[] = [];
+  let inEmoji = false;
+  characters.forEach((character, index) => {
+    if (!IGNORABLE.test(character)) {
+      kept.push(character);
+      inEmoji = EMOJI.test(character);
+      return;
+    }
+    const point = character.codePointAt(0) ?? 0;
+    if (point === ZERO_WIDTH_JOINER) {
+      if (inEmoji && EMOJI.test(characters[index + 1] ?? '')) {
+        kept.push(character);
+      }
+      inEmoji = false;
+      return;
+    }
+    if (inEmoji) {
+      kept.push(character);
+    }
+  });
+  return kept.join('');
 }

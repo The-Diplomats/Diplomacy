@@ -415,8 +415,11 @@ function cleanMessages(
         return [];
       }
       // Public chat must not give away where its units are going; a DM to an ally may.
-      // Checked as it will be stored, so masking can't change what the guard saw.
-      const stored = maskProfanity(checked.text);
+      // Cut to the AI limit as it will be stored, normalised and masked, so the guard checks the
+      // saved text and normalising can't push it past the limit.
+      const stored = Array.from(maskProfanity(checked.text))
+        .slice(0, AI_MESSAGE_MAX_CHARS)
+        .join('');
       if (recipient === null && giveaway?.test(stored)) {
         return [];
       }

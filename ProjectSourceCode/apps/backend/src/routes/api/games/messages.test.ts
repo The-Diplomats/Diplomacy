@@ -140,8 +140,18 @@ describe('POST /games/:gameId/messages', () => {
     const user = await signedInUser();
     const playerId = await seatPlayer(gameId, user.userId);
 
-    // Zero-width space, word joiner, direction marks and the Arabic letter mark.
-    for (const invisible of ['\u200b', '\u2060 ', '\u200e', '\u200f', '\u061c', '\u202e']) {
+    // Zero-width space, word joiner, direction marks, the Arabic letter mark, a bidi override, the
+    // combining grapheme joiner and a Hangul filler.
+    for (const invisible of [
+      '\u200b',
+      '\u2060 ',
+      '\u200e',
+      '\u200f',
+      '\u061c',
+      '\u202e',
+      '\u034f',
+      '\u3164',
+    ]) {
       const publicRes = await user.client.post(`/games/${gameId}/messages`, { text: invisible });
       const dmRes = await user.client.post(`/games/${gameId}/messages/dm/${playerId}`, {
         text: invisible,
@@ -163,12 +173,26 @@ describe('POST /games/:gameId/messages', () => {
       text: 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
     });
     const bell = await user.client.post(`/games/${gameId}/messages`, { text: 'ding\u0007' });
+    const hidden = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'f\u034fu\u034fc\u034fk, f\u00fack and caf\u00e9',
+    });
+    const flag = await user.client.post(`/games/${gameId}/messages`, {
+      text: 'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
+    });
+    const emojiLimit = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\u{1f600}'.repeat(1001),
+    });
 
     expect(folded.body.text).toBe('**** this, gnirts ok');
     expect(emoji.body.text).toBe(
       'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
     );
     expect(bell.status).toBe(400);
+    expect(hidden.body.text).toBe('****, **** and caf\u00e9');
+    expect(flag.body.text).toBe(
+      'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
+    );
+    expect(emojiLimit.status).toBe(201);
   });
 
   test('refuses a message over 2000 characters before the profanity filter sees it', async () => {

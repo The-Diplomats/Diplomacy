@@ -26,8 +26,8 @@ Rules that apply across every workspace. App-specific rules live in `apps/<app>/
 ## Text from users and the LLM
 
 - **Chat text goes through `checkMessageText`** (`@diplomacy/contracts`), the one gate for players and AI powers alike:
-  Unicode NFKC normalisation, format characters removed, control characters refused, length checked after normalising.
-  Don't add per-feature lists of invisible characters; extend the gate.
+  Unicode NFKC normalisation, Default_Ignorable code points removed (except inside emoji), control characters refused,
+  length checked in characters after normalising. Don't add per-feature lists of invisible characters; extend the gate.
 - **Cap length before running regexes** on text you don't control, and keep patterns linear. ESLint's
   `regexp/no-super-linear-backtracking` and `regexp/no-super-linear-move` fail patterns that can backtrack (ReDoS).
 - **Word boundaries on user text use Unicode letter classes** (`(?<![\p{L}\p{N}])`), not `\b`, which treats `_` as a

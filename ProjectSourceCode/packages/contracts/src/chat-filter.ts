@@ -1,4 +1,10 @@
-import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from 'obscenity';
+import {
+  createSimpleTransformer,
+  englishDataset,
+  englishRecommendedBlacklistMatcherTransformers,
+  englishRecommendedWhitelistMatcherTransformers,
+  RegExpMatcher,
+} from 'obscenity';
 
 import { normalizeChatText } from './messages.js';
 
@@ -8,7 +14,8 @@ import { normalizeChatText } from './messages.js';
 // stretched words, and its whitelist keeps innocent phrases that contain a match.
 const matcher = new RegExpMatcher({
   ...englishDataset.build(),
-  ...englishRecommendedTransformers,
+  blacklistMatcherTransformers: [baseLetters(), ...englishRecommendedBlacklistMatcherTransformers],
+  whitelistMatcherTransformers: englishRecommendedWhitelistMatcherTransformers,
 });
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -39,4 +46,21 @@ export function maskProfanity(raw: string): string {
     maskedThrough = end;
   }
   return characters.join('');
+}
+
+const COMBINING_MARK = /^\p{M}$/u;
+
+/**
+ * Matches letters by their base form: an accented letter counts as the plain one, and combining
+ * marks stacked on a letter are skipped, so "f\u00fack" or a word buried in marks is still caught.
+ * Only for matching; the stored text keeps its accents.
+ */
+function baseLetters() {
+  return createSimpleTransformer((code) => {
+    const character = String.fromCodePoint(code);
+    if (COMBINING_MARK.test(character)) {
+      return undefined;
+    }
+    return character.normalize('NFD').codePointAt(0);
+  });
 }

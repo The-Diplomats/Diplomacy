@@ -587,7 +587,7 @@ describe('ai chat', () => {
         { to: 'atlantis', text: 'Nobody there.' },
         { to: 'public', text: '   ' },
         { to: 'public', text: 'bad\u0000byte' },
-        { to: 'public', text: 'x'.repeat(600) },
+        { to: 'public', text: `${'x'.repeat(498)}\ufb03` },
         { to: 'england', text: 'One \u2014 truly.' },
         { to: 'france', text: 'Two.' },
         { to: 'turkey', text: 'Three, over the cap.' },
@@ -600,7 +600,12 @@ describe('ai chat', () => {
       .select()
       .from(messages)
       .where(eq(messages.fromPlayerId, seatOf(game, 'italy')));
-    expect(sent.map(({ text }) => text).sort()).toEqual(['One, truly.', 'Two.', 'x'.repeat(500)]);
+    // NFKC turns the ligature into three letters; the cut applies after, to what is stored.
+    expect(sent.map(({ text }) => text).sort()).toEqual([
+      'One, truly.',
+      'Two.',
+      `${'x'.repeat(498)}ff`,
+    ]);
   });
 
   test('a turn that ends on the defaults sends none of its rejected answers’ messages', async () => {
