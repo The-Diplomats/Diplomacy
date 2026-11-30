@@ -15,10 +15,10 @@ Config: `LLM_API_KEY`, `LLM_BASE_URL` (default `https://api.groq.com/openai/v1`)
 answer (cut off, not JSON, or rejected by the host's own schema check) throws `LlmResponseError`.
 
 AI turns (`turn.ts`): `buildTurnRequest(context)` turns a plain `TurnContext` (board, the power's legal orders, last
-phase, notes, visible chat) into a request whose `ai_turn` schema only allows those orders, each written as
-`describeOrder` writes it; `retryTurnRequest` adds a rejected answer and the reasons. The rules come first and never
-change, so the host can cache them. Chat goes inside `<untrusted_chat>` with `<` and `>` escaped, so a message can't
-close the block.
+phase, notes, visible chat, the powers it can message) into a request whose `ai_turn` schema only allows those orders
+and recipients, each written as `describeOrder` writes it; `retryTurnRequest` adds a rejected answer and the reasons.
+The rules come first and never change, so the host can cache them. Chat goes inside `<untrusted_chat>` with `<` and `>`
+escaped, so a message can't close the block.
 
 Mock: `createMockLlmServer(baseUrl)` from `@diplomacy/ai/mock` answers with `fixtures/llm/<schema name>.json`.
 

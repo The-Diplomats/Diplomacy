@@ -1,12 +1,13 @@
-import type {
-  GetGameDmMessagesPathParams,
-  GetGameMessagesPathParams,
-  Message,
-  MessageList,
-  PostGameDmMessagePathParams,
-  PostGameMessagePathParams,
-  ProblemDetails,
-  SendMessageRequest,
+import {
+  checkMessageText,
+  type GetGameDmMessagesPathParams,
+  type GetGameMessagesPathParams,
+  type Message,
+  type MessageList,
+  type PostGameDmMessagePathParams,
+  type PostGameMessagePathParams,
+  type ProblemDetails,
+  type SendMessageRequest,
 } from '@diplomacy/contracts';
 import { type Request, type Response, Router } from 'express';
 
@@ -58,24 +59,16 @@ messagesRouter.post(
       });
     }
 
-    const text = req.body.text.trim();
-    if (text.length === 0) {
+    const checked = checkMessageText(req.body.text);
+    if (!checked.ok) {
       return res.status(400).json({
         type: 'about:blank',
         title: 'Bad Request',
         status: 400,
-        detail: 'Message cannot be empty.',
+        detail: checked.problem,
       });
     }
-    // Postgres text can't store a NUL character; without this check the insert fails with a 500.
-    if (text.includes('\u0000')) {
-      return res.status(400).json({
-        type: 'about:blank',
-        title: 'Bad Request',
-        status: 400,
-        detail: 'Message contains an invalid character.',
-      });
-    }
+    const text = checked.text;
 
     const message = await db.messages.create({
       gameId: req.params.gameId,
@@ -208,24 +201,16 @@ messagesRouter.post(
       });
     }
 
-    const text = req.body.text.trim();
-    if (text.length === 0) {
+    const checked = checkMessageText(req.body.text);
+    if (!checked.ok) {
       return res.status(400).json({
         type: 'about:blank',
         title: 'Bad Request',
         status: 400,
-        detail: 'Message cannot be empty.',
+        detail: checked.problem,
       });
     }
-    // Postgres text can't store a NUL character; without this check the insert fails with a 500.
-    if (text.includes('\u0000')) {
-      return res.status(400).json({
-        type: 'about:blank',
-        title: 'Bad Request',
-        status: 400,
-        detail: 'Message contains an invalid character.',
-      });
-    }
+    const text = checked.text;
 
     const message = await db.messages.create({
       gameId,
