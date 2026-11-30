@@ -28,6 +28,6 @@ describe('setupAi', () => {
     const ai = await setupAi({ LLM_API_KEY: 'key', LLM_DAILY_TOKEN_BUDGET: '1000' }, redis);
 
     expect(ai.mode).toBe('live');
-    expect(ai.llm?.model).toBe('openai/gpt-oss-20b');
+    expect(ai.llm?.model).toBe('openai/gpt-oss-120b');
   });
 });

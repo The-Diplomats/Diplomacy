@@ -14,6 +14,7 @@ export interface ReadinessSeat {
   readonly id: string;
   readonly power: Power | null;
   readonly locked: boolean;
+  readonly isAi: boolean;
 }
 
 export interface ReadinessRow {
@@ -33,7 +34,8 @@ export interface ReadinessSummary {
 /**
  * Who has to act this phase and who is done. A locked player is left out: defaults stand in for
  * them, so counting them would hold every phase to its deadline. AI seats count until their turn
- * commits.
+ * commits. Once grace opens, every ready AI votes to skip it: un-readying clears every stored
+ * vote, and an AI isn't there to vote again. Like a human's, its vote exists only during grace.
  */
 export function summarizeReadiness(
   phase: ReadinessPhase,
@@ -46,15 +48,27 @@ export function summarizeReadiness(
       .filter((seat) => seat.power !== null && powers.has(seat.power) && !seat.locked)
       .map((seat) => seat.id),
   );
+  const aiSeats = new Set(seats.filter((seat) => seat.isAi).map((seat) => seat.id));
   const rowsFromAffected = rows.filter((row) => affected.has(row.playerId));
+  const ready = new Set(rowsFromAffected.filter((row) => row.isReady).map((row) => row.playerId));
+  const graceOpen = affected.size > 0 && ready.size === affected.size;
   return {
     phase,
     affected,
-    ready: new Set(rowsFromAffected.filter((row) => row.isReady).map((row) => row.playerId)),
+    ready,
     skipGraceVoters: new Set(
-      rowsFromAffected.filter((row) => row.skipGraceVote).map((row) => row.playerId),
+      rowsFromAffected
+        .filter((row) => row.skipGraceVote || (graceOpen && aiSeats.has(row.playerId)))
+        .map((row) => row.playerId),
     ),
   };
+}
+
+// The AI powers with a decision this phase, each of which needs a turn queued.
+export function aiPowersToAct(summary: ReadinessSummary, seats: readonly ReadinessSeat[]): Power[] {
+  return seats.flatMap((seat) =>
+    seat.isAi && seat.power && summary.affected.has(seat.id) ? [seat.power] : [],
+  );
 }
 
 // Everyone who must act is ready, which opens the grace window before the phase resolves.

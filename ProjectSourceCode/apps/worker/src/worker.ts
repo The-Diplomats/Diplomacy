@@ -5,11 +5,11 @@ import {
   type BroadcastJobData,
   NOTIFICATIONS_QUEUE_NAME,
   PHASE_CLOCK_QUEUE_NAME,
-  phaseClockBackoffMs,
   type PhaseClockJobData,
   RECONCILE_PHASES_JOB,
   RESOLVE_PHASE_JOB,
   type ResolvePhaseJobData,
+  retryByErrorMs,
 } from '@diplomacy/queues';
 import { type ConnectionOptions, type Job, type Queue, Worker } from 'bullmq';
 
@@ -17,6 +17,8 @@ import { logger } from './log.js';
 
 // Hosted Redis bills per command, and an idle worker polls on these timers. New jobs still
 // wake the worker immediately; drainDelay only sets how often an empty queue re-polls.
+const AI_TURNS_PER_MINUTE = 10;
+
 const IDLE_POLLING = {
   drainDelay: 60,
   stalledInterval: 5 * 60_000,
@@ -64,7 +66,7 @@ export function createPhaseClockWorker(
       connection: options.connection,
       // Phases of different games resolve independently; one phase's jobs serialize on its row lock.
       concurrency: 4,
-      settings: { backoffStrategy: phaseClockBackoffMs },
+      settings: { backoffStrategy: retryByErrorMs },
       ...IDLE_POLLING,
     },
   );
@@ -95,9 +97,11 @@ export function createAiTurnsWorker(options: AiTurnsWorkerOptions): Worker<AiTur
       connection: options.connection,
       // One turn at a time keeps bursts under the provider's per-minute limits.
       concurrency: 1,
-      // Groq's free-tier request limit. BullMQ only honors a queue.rateLimit cooldown across
-      // workers when a limiter is set.
-      limiter: { max: 30, duration: 60_000 },
+      // A turn makes up to 3 LLM calls, so 10 turns a minute stays within Groq's free plan of 30
+      // requests a minute. BullMQ only honors a queue.rateLimit cooldown across workers when a
+      // limiter is set.
+      limiter: { max: AI_TURNS_PER_MINUTE, duration: 60_000 },
+      settings: { backoffStrategy: retryByErrorMs },
       ...IDLE_POLLING,
     },
   );

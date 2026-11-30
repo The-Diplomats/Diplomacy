@@ -102,4 +102,25 @@ describe('createLlmClient', () => {
     expect(error).toBeInstanceOf(LlmResponseError);
     expect((error as LlmResponseError).totalTokens).toBe(52);
   });
+
+  test('treats a provider rejecting the model’s own answer as an unusable answer', async () => {
+    server.use(
+      http.post(COMPLETIONS_URL, () =>
+        HttpResponse.json(
+          {
+            error: {
+              message: 'Failed to validate JSON.',
+              code: 'json_validate_failed',
+              failed_generation: '',
+            },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const error = await client.complete(SMOKE_REQUEST).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(LlmResponseError);
+  });
 });

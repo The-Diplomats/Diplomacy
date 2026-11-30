@@ -14,20 +14,19 @@ import { type Request, type Response, Router } from 'express';
 
 import { decodeCursor, encodeCursor } from '../../../games/cursor.js';
 import { generateInviteCode, normalizeInviteCode } from '../../../games/invite-code.js';
-import { MAX_PLAYERS, minimumHumans, startGame } from '../../../games/start.js';
+import { MAX_PLAYERS, minimumHumans, type StartedGame, startGame } from '../../../games/start.js';
 import { type Failure, problem } from '../../../http/problem.js';
 import type { Game } from '../../../repositories/games.js';
-import type { Phase } from '../../../repositories/phases.js';
 import { db, withTransaction } from '../../../services/db.js';
-import { armDeadline } from '../../../services/phase-clock.js';
+import { openPhase } from '../../../services/phase-clock.js';
 import { toPlayer } from './players.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const INVITE_CODE_ATTEMPTS = 3;
 
-// `started` is the Spring 1901 phase when this request started the game, for arming its deadline.
+// `started` is set when this request started the game, for opening its first phase's clock.
 type LifecycleOutcome =
-  { kind: 'failure'; failure: Failure } | { kind: 'ok'; started: Phase | null };
+  { kind: 'failure'; failure: Failure } | { kind: 'ok'; started: StartedGame | null };
 
 export const gamesRouter = Router();
 
@@ -175,7 +174,7 @@ gamesRouter.post(
       return problem(res, outcome.failure.status, outcome.failure.detail);
     }
     if (outcome.started) {
-      await armDeadline(outcome.started, outcome.started.schedulerGen);
+      await openPhase(outcome.started.phase, outcome.started.aiPowers);
     }
 
     const game = await db.games.findById(gameId);
@@ -221,7 +220,7 @@ gamesRouter.post(
       return problem(res, outcome.failure.status, outcome.failure.detail);
     }
     if (outcome.started) {
-      await armDeadline(outcome.started, outcome.started.schedulerGen);
+      await openPhase(outcome.started.phase, outcome.started.aiPowers);
     }
 
     const game = await db.games.findById(gameId);

@@ -1,5 +1,5 @@
 export const DEFAULT_LLM_BASE_URL = 'https://api.groq.com/openai/v1';
-export const DEFAULT_LLM_MODEL = 'openai/gpt-oss-20b';
+export const DEFAULT_LLM_MODEL = 'openai/gpt-oss-120b';
 export const DEFAULT_LLM_TIMEOUT_MS = 30_000;
 
 export interface LlmConfig {

@@ -8,6 +8,8 @@ import {
   PROVINCE_CODES,
 } from '@diplomacy/game-types';
 import {
+  type AiTurnsQueue,
+  createAiTurnsQueue,
   createPhaseClockQueue,
   type PhaseClockQueue,
   type ResolvePhaseJobData,
@@ -31,6 +33,7 @@ interface Emitted {
 let db: DbClient;
 let connection: Redis;
 let clock: PhaseClockQueue;
+let aiTurns: AiTurnsQueue;
 let handle: ReturnType<typeof createResolvePhaseHandler>;
 const seeded: SeededGame[] = [];
 const emitted: Emitted[] = [];
@@ -49,8 +52,10 @@ beforeAll(() => {
     maxRetriesPerRequest: null,
   });
   // A throwaway prefix keeps these jobs away from a running dev worker.
-  clock = createPhaseClockQueue(connection, { prefix: `test-${randomUUID()}` });
-  handle = createResolvePhaseHandler({ db, clock, emitter });
+  const prefix = `test-${randomUUID()}`;
+  clock = createPhaseClockQueue(connection, { prefix });
+  aiTurns = createAiTurnsQueue(connection, { prefix });
+  handle = createResolvePhaseHandler({ db, clock, aiTurns, emitter });
 });
 
 beforeEach(() => {
@@ -60,6 +65,8 @@ beforeEach(() => {
 afterAll(async () => {
   await clock.obliterate({ force: true });
   await clock.close();
+  await aiTurns.obliterate({ force: true });
+  await aiTurns.close();
   connection.disconnect();
   await deleteSeeded(db, seeded);
   await db.$client.end();
@@ -100,6 +107,14 @@ describe('resolve-phase', () => {
       10_000,
     );
     expect(await armedJobs(next?.id)).toEqual([`deadline-${next?.id}-0`]);
+    // Every power has a decision in a movement phase, so each AI seat gets a turn.
+    const turns = await aiTurns.getJobs(['delayed']);
+    expect(
+      turns
+        .filter((entry) => entry.data.phaseId === next?.id)
+        .map((entry) => entry.data.power)
+        .sort(),
+    ).toEqual(['austria', 'italy', 'russia', 'turkey']);
 
     const announced = emitted.find((entry) => entry.event === 'phase:resolved');
     expect(announced).toMatchObject({
@@ -165,7 +180,9 @@ describe('resolve-phase', () => {
       getJob: () => Promise.reject(new Error('redis unreachable')),
     } as unknown as PhaseClockQueue;
 
-    await createResolvePhaseHandler({ db, clock: unreachable, emitter })(job(game, 'deadline'));
+    await createResolvePhaseHandler({ db, clock: unreachable, aiTurns, emitter })(
+      job(game, 'deadline'),
+    );
 
     expect((await openPhase(game))?.id).not.toBe(game.phaseId);
     expect(eventsNamed('phase:resolved')).toHaveLength(1);

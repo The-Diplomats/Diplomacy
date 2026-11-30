@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import type { Game, GameDetail } from '@diplomacy/contracts';
 import { type DbClient, games, phases } from '@diplomacy/db';
-import { createPhaseClockQueue, GRACE_PERIOD_MS } from '@diplomacy/queues';
+import {
+  AI_TURN_EARLIEST_MS,
+  AI_TURN_LATEST_MS,
+  createAiTurnsQueue,
+  createPhaseClockQueue,
+  GRACE_PERIOD_MS,
+} from '@diplomacy/queues';
 import { eq, inArray } from 'drizzle-orm';
 import type Redis from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -23,6 +29,7 @@ let db: DbClient;
 let instance: TestApp;
 let connection: Redis;
 let queue: ReturnType<typeof createPhaseClockQueue>;
+let aiTurns: ReturnType<typeof createAiTurnsQueue>;
 const createdGameIds: string[] = [];
 
 beforeAll(() => {
@@ -30,8 +37,10 @@ beforeAll(() => {
   instance = createTestApp();
   connection = createPhaseClockConnection(process.env.REDIS_URL || 'redis://localhost:6379');
   // A throwaway prefix keeps these jobs apart from anything else using this Redis.
-  queue = createPhaseClockQueue(connection, { prefix: `test-${randomUUID()}` });
-  initPhaseClock(queue);
+  const prefix = `test-${randomUUID()}`;
+  queue = createPhaseClockQueue(connection, { prefix });
+  aiTurns = createAiTurnsQueue(connection, { prefix });
+  initPhaseClock({ clock: queue, aiTurns });
 });
 
 beforeEach(() => {
@@ -42,6 +51,8 @@ afterAll(async () => {
   initPhaseClock(undefined);
   await queue.obliterate({ force: true });
   await queue.close();
+  await aiTurns.obliterate({ force: true });
+  await aiTurns.close();
   connection.disconnect();
   if (createdGameIds.length > 0) {
     await db.delete(games).where(inArray(games.id, createdGameIds));
@@ -57,6 +68,20 @@ describe('phase clock', () => {
     const jobs = await armedJobs(phase.id);
     expect(jobs).toEqual([{ id: `deadline-${phase.id}-0`, gen: 0, delay: expect.any(Number) }]);
     expect(jobs[0]?.delay).toBeGreaterThan(86_400_000 - 10_000);
+  });
+
+  test('starting a game queues a turn for each AI power, a few minutes in', async () => {
+    const { gameId } = await startedGame(3);
+    const phase = await currentPhase(gameId);
+
+    const turns = (await aiTurns.getJobs(['delayed'])).filter(
+      (job) => job.data.phaseId === phase.id,
+    );
+    expect(turns).toHaveLength(4);
+    for (const turn of turns) {
+      expect(turn.opts.delay).toBeGreaterThanOrEqual(AI_TURN_EARLIEST_MS);
+      expect(turn.opts.delay).toBeLessThanOrEqual(AI_TURN_LATEST_MS);
+    }
   });
 
   test('the last player to ready swaps the deadline for grace, and un-ready re-arms it', async () => {
@@ -120,16 +145,19 @@ describe('phase clock', () => {
     // Nothing listens on this port, so the queue never becomes ready.
     const deadConnection = createPhaseClockConnection('redis://localhost:6390');
     deadConnection.on('error', () => {});
-    const deadQueue = createPhaseClockQueue(deadConnection, { prefix: `test-${randomUUID()}` });
+    const deadPrefix = `test-${randomUUID()}`;
+    const deadQueue = createPhaseClockQueue(deadConnection, { prefix: deadPrefix });
+    const deadTurns = createAiTurnsQueue(deadConnection, { prefix: deadPrefix });
     deadQueue.on('error', () => {});
-    initPhaseClock(deadQueue);
+    deadTurns.on('error', () => {});
+    initPhaseClock({ clock: deadQueue, aiTurns: deadTurns });
     try {
       const startedAt = Date.now();
       const { gameId } = await startedGame(3);
       expect(Date.now() - startedAt).toBeLessThan(15_000);
       expect((await currentPhase(gameId)).schedulerGen).toBe(0);
     } finally {
-      initPhaseClock(queue);
+      initPhaseClock({ clock: queue, aiTurns });
       deadConnection.disconnect();
     }
   }, 20_000);

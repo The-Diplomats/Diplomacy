@@ -15,17 +15,23 @@ export function minimumHumans(game: Pick<Game, 'maxAiPowers'>): number {
   return MAX_PLAYERS - game.maxAiPowers;
 }
 
+export interface StartedGame {
+  readonly phase: Phase;
+  readonly aiPowers: readonly Power[];
+}
+
 /**
  * Turns a forming game into an active one: random powers for the seated humans, AI seats for the
- * rest, and the Spring 1901 movement phase, which it returns so the caller can arm its deadline
- * once the transaction commits. Run inside the transaction that locked the game row.
+ * rest, and the Spring 1901 movement phase. Returns the phase and the AI powers so the caller can
+ * arm the deadline and queue the AI turns once the transaction commits. Run inside the
+ * transaction that locked the game row.
  */
 export async function startGame(
   transaction: TransactionDb,
   game: Game,
   seats: readonly PlayerSeat[],
   now: Date = new Date(),
-): Promise<Phase> {
+): Promise<StartedGame> {
   const powers = shuffledPowers();
   const humanPowers = powers.slice(0, seats.length);
   for (const [index, seat] of seats.entries()) {
@@ -35,7 +41,8 @@ export async function startGame(
     }
     await transaction.players.assignPower(seat.id, power);
   }
-  for (const power of powers.slice(seats.length)) {
+  const aiPowers = powers.slice(seats.length);
+  for (const power of aiPowers) {
     await transaction.players.addSeat({ gameId: game.id, userId: null, isAi: true, power });
   }
 
@@ -49,7 +56,7 @@ export async function startGame(
     deadlineAt: phaseDeadlineAt(board.phaseType, game.movementDeadlineSeconds, now),
   });
   await transaction.games.markActive(game.id, now);
-  return phase;
+  return { phase, aiPowers };
 }
 
 // Fisher-Yates with a cryptographic source, so no player can predict or bias their power.

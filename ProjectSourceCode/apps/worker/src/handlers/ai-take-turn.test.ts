@@ -1,0 +1,375 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  type AiTurnAnswer,
+  type LlmClient,
+  LlmRateLimitError,
+  type StructuredRequest,
+} from '@diplomacy/ai';
+import { aiMemory, type DbClient, messages, orders, phaseReadiness, phases } from '@diplomacy/db';
+import type { Power } from '@diplomacy/game-types';
+import {
+  type AiTurnJobData,
+  createPhaseClockQueue,
+  type PhaseClockQueue,
+  scheduleResolution,
+} from '@diplomacy/queues';
+import type { Job } from 'bullmq';
+import { and, eq } from 'drizzle-orm';
+import Redis from 'ioredis';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { TokenBudgetExceededError } from '../ai/budget.js';
+import { createMockLlm } from '../ai/setup.js';
+import type { DiplomacyEmitter } from '../emitter.js';
+import { createTestDb, deleteSeeded, type SeededGame, seedGame } from '../test/games.js';
+import { AI_TURN_ATTEMPTS, createAiTurnHandler } from './ai-take-turn.js';
+
+const HUMANS: Power[] = ['france', 'england', 'germany'];
+
+let db: DbClient;
+let connection: Redis;
+let clock: PhaseClockQueue;
+const seeded: SeededGame[] = [];
+const emitted: { room: string; event: string; payload: unknown }[] = [];
+
+const emitter = {
+  to: (room: string) => ({
+    emit: (event: string, payload: unknown) => {
+      emitted.push({ room, event, payload });
+    },
+  }),
+} as unknown as DiplomacyEmitter;
+
+beforeAll(() => {
+  db = createTestDb();
+  connection = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+    maxRetriesPerRequest: null,
+  });
+  clock = createPhaseClockQueue(connection, { prefix: `test-${randomUUID()}` });
+});
+
+beforeEach(() => {
+  emitted.length = 0;
+});
+
+afterAll(async () => {
+  await clock.obliterate({ force: true });
+  await clock.close();
+  connection.disconnect();
+  await deleteSeeded(db, seeded);
+  await db.$client.end();
+});
+
+describe('ai-take-turn', () => {
+  test('legal orders from the model are saved with its notes, and the AI is ready', async () => {
+    const game = await seed();
+    const llm = scripted([answer([move('ven', 'tyr')], 'Watch Austria.')]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(await ordersOf(game, 'italy')).toEqual([
+      { unit: 'ven', action: 'move', orderData: { to: 'tyr' } },
+    ]);
+    expect(await notesOf(game, 'italy')).toBe('Watch Austria.');
+    expect(await isReady(game, 'italy')).toBe(true);
+    expect(emitted).toEqual([
+      {
+        room: `game:${game.gameId}`,
+        event: 'ready:changed',
+        payload: expect.objectContaining({ readyCount: 1, affectedCount: 7 }),
+      },
+    ]);
+  });
+
+  test('rejected orders go back to the model with the reasons, once per attempt', async () => {
+    // Strict mode keeps a real model to the listed orders; a scripted one can still stray.
+    const game = await seed();
+    const llm = scripted([
+      answer([move('ven', 'par')], 'first'),
+      answer([move('ven', 'tyr')], 'second'),
+    ]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(2);
+    const feedback = String(llm.requests[1]?.messages.at(-1)?.content);
+    expect(feedback).toContain('"ven -> par" is not one of your listed orders');
+    expect(await ordersOf(game, 'italy')).toHaveLength(1);
+    expect(await notesOf(game, 'italy')).toBe('second');
+  });
+
+  test('after three bad answers the AI takes the phase defaults and keeps its notes', async () => {
+    const game = await seed();
+    await db
+      .insert(aiMemory)
+      .values({ gameId: game.gameId, power: 'italy', memory: { notes: 'old plan' } });
+    const nonsense = answer([move('atlantis', 'tyr')], 'new plan');
+    const llm = scripted([nonsense, new Error('socket hang up'), nonsense]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(AI_TURN_ATTEMPTS);
+    expect(await ordersOf(game, 'italy')).toEqual([]);
+    expect(await notesOf(game, 'italy')).toBe('old plan');
+    expect(await isReady(game, 'italy')).toBe(true);
+  });
+
+  test('without a model, or with the token budget used up, the defaults stand in at once', async () => {
+    const game = await seed();
+    const exhausted = scripted([new TokenBudgetExceededError(150_000, 150_000)]);
+
+    await handler(null)(job(game, 'italy'));
+    await handler(exhausted)(job(game, 'austria'));
+
+    expect(exhausted.requests).toHaveLength(1);
+    expect(await isReady(game, 'italy')).toBe(true);
+    expect(await isReady(game, 'austria')).toBe(true);
+  });
+
+  test('a rate limit is left to the queue and writes nothing', async () => {
+    const game = await seed();
+
+    await expect(
+      handler(scripted([new LlmRateLimitError(60_000)]))(job(game, 'italy')),
+    ).rejects.toBeInstanceOf(LlmRateLimitError);
+
+    expect(await isReady(game, 'italy')).toBe(false);
+    expect(emitted).toEqual([]);
+  });
+
+  test('running the same turn twice asks the model and writes once', async () => {
+    const game = await seed();
+    const llm = scripted([answer([move('ven', 'tyr')], 'once')]);
+
+    await handler(llm)(job(game, 'italy'));
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(1);
+    expect(emitted).toHaveLength(1);
+  });
+
+  test('a turn for a phase that already resolved does nothing', async () => {
+    const game = await seed();
+    await db.update(phases).set({ resolvedAt: new Date() }).where(eq(phases.id, game.phaseId));
+    const llm = scripted([]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(0);
+    expect(await isReady(game, 'italy')).toBe(false);
+  });
+
+  test('a phase that resolves while the model is thinking gets nothing written', async () => {
+    const game = await seed();
+    const resolvesMidTurn: LlmClient = {
+      model: 'slow',
+      async complete<T>() {
+        await db.update(phases).set({ resolvedAt: new Date() }).where(eq(phases.id, game.phaseId));
+        return { data: answer([move('ven', 'tyr')], 'too late') as T, usage: NO_USAGE };
+      },
+    };
+
+    await handler(resolvesMidTurn)(job(game, 'italy'));
+
+    expect(await ordersOf(game, 'italy')).toEqual([]);
+    expect(await isReady(game, 'italy')).toBe(false);
+    expect(emitted).toEqual([]);
+  });
+
+  test('the last AI to be ready swaps the deadline for the grace window', async () => {
+    const game = await seed();
+    for (const power of [...HUMANS, 'austria', 'russia', 'turkey'] as const) {
+      await setReady(game, power);
+    }
+    await scheduleResolution(
+      clock,
+      { gameId: game.gameId, phaseId: game.phaseId, trigger: 'deadline', gen: 0 },
+      3_600_000,
+    );
+
+    await handler(null)(job(game, 'italy'));
+
+    expect((await phaseOf(game))?.schedulerGen).toBe(1);
+    expect(await armedFor(game)).toEqual([`grace-${game.phaseId}-1`]);
+  });
+
+  test('a replay after the turn committed re-arms a phase left without its resolve job', async () => {
+    const game = await seed();
+    await setReady(game, 'italy');
+    // As if the first run bumped the generation and died before queueing the new job.
+    await db.update(phases).set({ schedulerGen: 1 }).where(eq(phases.id, game.phaseId));
+    const llm = scripted([]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    expect(llm.requests).toHaveLength(0);
+    expect(await armedFor(game)).toEqual([`deadline-${game.phaseId}-1`]);
+  });
+
+  test('the model sees public chat and its own conversations, not other players’ private ones', async () => {
+    const game = await seed();
+    const say = (from: Power, to: Power | null, text: string) => ({
+      gameId: game.gameId,
+      fromPlayerId: seatOf(game, from),
+      toPlayerId: to ? seatOf(game, to) : null,
+      text,
+    });
+    await db
+      .insert(messages)
+      .values([
+        say('france', null, 'Hello all.'),
+        say('germany', 'italy', 'Ally with me?'),
+        say('france', 'england', 'Secret plan.'),
+      ]);
+    const llm = scripted([answer([], '')]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    const prompt = String(llm.requests[0]?.messages[1]?.content);
+    expect(prompt).toContain('[public] france: "Hello all."');
+    expect(prompt).toContain('[germany to italy] germany: "Ally with me?"');
+    expect(prompt).not.toContain('Secret plan.');
+  });
+
+  test('the mock model answers from its fixture, and the AI is ready on the defaults', async () => {
+    const game = await seed();
+    const mock = await createMockLlm(process.env);
+    try {
+      await handler(mock.llm)(job(game, 'italy'));
+    } finally {
+      mock.close();
+    }
+
+    expect(await notesOf(game, 'italy')).toBe('Mock turn: every unit holds.');
+    expect(await isReady(game, 'italy')).toBe(true);
+  });
+});
+
+const NO_USAGE = { promptTokens: 0, completionTokens: 0, reasoningTokens: 0, totalTokens: 0 };
+
+function handler(llm: LlmClient | null) {
+  return createAiTurnHandler({ db, llm, clock, emitter });
+}
+
+async function seed(): Promise<SeededGame> {
+  const game = await seedGame(db, {
+    humans: HUMANS,
+    deadlineAt: new Date(Date.now() + 3_600_000),
+  });
+  seeded.push(game);
+  return game;
+}
+
+function job(game: SeededGame, power: Power): Job<AiTurnJobData> {
+  return {
+    id: `test-${power}`,
+    data: { gameId: game.gameId, phaseId: game.phaseId, power },
+  } as Job<AiTurnJobData>;
+}
+
+/** An LLM that gives the scripted answers in order, throwing the errors, and keeps every request. */
+function scripted(script: (AiTurnAnswer | Error)[]): LlmClient & { requests: StructuredRequest[] } {
+  const requests: StructuredRequest[] = [];
+  return {
+    model: 'scripted',
+    requests,
+    async complete<T>(request: StructuredRequest) {
+      requests.push(request);
+      const next = script[requests.length - 1];
+      if (!next) {
+        throw new Error('the script ran out');
+      }
+      if (next instanceof Error) {
+        throw next;
+      }
+      return { data: next as T, usage: NO_USAGE };
+    },
+  };
+}
+
+function answer(orderList: string[], memory: string): AiTurnAnswer {
+  return { orders: orderList, memory };
+}
+
+function move(unit: string, to: string): string {
+  return `${unit} -> ${to}`;
+}
+
+function seatOf(game: SeededGame, power: Power): string {
+  const seat = game.seats.get(power);
+  if (!seat) {
+    throw new Error(`no seat for ${power}`);
+  }
+  return seat;
+}
+
+async function setReady(game: SeededGame, power: Power) {
+  await db.insert(phaseReadiness).values({
+    gameId: game.gameId,
+    phaseId: game.phaseId,
+    playerId: seatOf(game, power),
+    isReady: true,
+  });
+}
+
+async function phaseOf(game: SeededGame) {
+  const [phase] = await db.select().from(phases).where(eq(phases.id, game.phaseId));
+  return phase;
+}
+
+async function armedFor(game: SeededGame): Promise<(string | undefined)[]> {
+  const jobs = await clock.getJobs(['delayed', 'waiting', 'prioritized']);
+  return jobs.filter((entry) => entry.data.phaseId === game.phaseId).map((entry) => entry.id);
+}
+
+async function ordersOf(game: SeededGame, power: Power) {
+  return db
+    .select({ unit: orders.unit, action: orders.action, orderData: orders.orderData })
+    .from(orders)
+    .where(and(eq(orders.phaseId, game.phaseId), eq(orders.playerId, seatOf(game, power))));
+}
+
+async function notesOf(game: SeededGame, power: Power) {
+  const [row] = await db
+    .select()
+    .from(aiMemory)
+    .where(and(eq(aiMemory.gameId, game.gameId), eq(aiMemory.power, power)));
+  return row?.memory.notes;
+}
+
+async function isReady(game: SeededGame, power: Power): Promise<boolean> {
+  const [row] = await db
+    .select()
+    .from(phaseReadiness)
+    .where(
+      and(
+        eq(phaseReadiness.phaseId, game.phaseId),
+        eq(phaseReadiness.playerId, seatOf(game, power)),
+      ),
+    );
+  return row?.isReady ?? false;
+}
+
+describe('the legal order list', () => {
+  test('matches what a human can pick, and two orders for one unit are sent back', async () => {
+    const game = await seed();
+    const llm = scripted([
+      answer([move('ven', 'tyr'), 'ven hold'], 'first'),
+      answer([move('ven', 'tyr'), move('rom', 'ven')], 'second'),
+    ]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    const prompt = String(llm.requests[0]?.messages[1]?.content);
+    expect(prompt).toContain('army ven: ven hold | ven -> apu');
+    const schema = llm.requests[0]?.schema as {
+      properties: { orders: { items: { enum: string[] } } };
+    };
+    expect(schema.properties.orders.items.enum).toContain('rom supports ven -> tus');
+    expect(String(llm.requests[1]?.messages.at(-1)?.content)).toContain(
+      'ven hold: Another order already covers ven',
+    );
+    expect(await ordersOf(game, 'italy')).toHaveLength(2);
+  });
+});

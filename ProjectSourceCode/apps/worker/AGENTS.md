@@ -31,8 +31,8 @@ Worker jobs **must be safe to run twice** — BullMQ retries on failure, and sta
 
 - **Handler-level idempotency** via `SELECT 1 FROM phases WHERE id = $1 AND resolved_at IS NULL FOR UPDATE`. If the
   phase is already resolved, no-op and return success.
-- **Short-circuit on duplicate writes**: `SELECT 1 FROM orders WHERE phase_id = $1 AND power = $2 FOR UPDATE` before
-  inserting AI orders. Already written → no-op.
+- **Short-circuit on duplicate writes**: an AI turn re-reads readiness under the phase lock before writing; a seat that
+  is already ready means the turn ran, so it no-ops. The LLM call stays outside the transaction.
 - **Scheduler generation**: deadline/grace jobs carry a `scheduler_gen` in the payload. Handler checks
   `phases.scheduler_gen` matches before acting; mismatch → stale job, no-op. See `DESIGN_DOC.md` §10.
 - **JobIds come from `@diplomacy/queues` helpers** (`aiTurnJobId`, `resolveJobId`), never built inline. One-shot jobs
@@ -44,9 +44,9 @@ Worker jobs **must be safe to run twice** — BullMQ retries on failure, and sta
   the other way round can deadlock with a resolution.
 - **After commit, a failed queue call is logged, not thrown.** A retry would find the phase resolved and do nothing;
   `reconcile-phases` arms the phase once it is overdue.
-- **Throw what a retry can't fix as is.** `phaseClockBackoffMs` retries transient errors (`isTransientError`) until the
-  service is back and stops anything else after 5 attempts. Don't wrap a connection error in a new error without
-  `cause`, or it stops being recognised as transient.
+- **Throw what a retry can't fix as is.** `retryByErrorMs` (both job queues) retries transient errors
+  (`isTransientError`) until the service is back and stops anything else after 5 attempts. Don't wrap a connection error
+  in a new error without `cause`, or it stops being recognised as transient.
 
 ## Cross-process events
 
@@ -67,9 +67,10 @@ See `DESIGN_DOC.md` §11 for the full flow. The LLM client, schemas, prompts and
 
 - **Use the `llm` from `setupAi()`**, never `createLlmClient` directly. In live mode it is wrapped by the daily token
   budget; going around it removes the cost ceiling.
-- **Validate output semantically** with `getLegalMoves()` from `@diplomacy/adjudicator` before any DB write. Up to 3
-  attempts for illegal orders, then fall back to §10 phase-default orders (Hold / Disband / auto-disband per phase
-  type). `TokenBudgetExceededError` and a disabled `llm` (null) go straight to the fallback.
+- **Validate output semantically** with `validateOrders()` from `@diplomacy/adjudicator` before any DB write, the same
+  check human orders get. Up to 3 attempts, then fall back: commit no orders, mark the AI ready, and resolution fills
+  the §10 defaults (Hold / Disband / auto-disband per phase type). `TokenBudgetExceededError` and a disabled `llm`
+  (null) go straight to the fallback.
 - **Let `LlmRateLimitError` propagate.** The `ai-turns` worker pauses the queue for the provider's `retry-after` and
   requeues the job without using an attempt.
 - **Per-dev key** goes in `apps/worker/.env`, never committed. Cloud envs use `LLM_API_KEY` from GH environment secrets.
@@ -84,10 +85,10 @@ See `DESIGN_DOC.md` §11 for the full flow. The LLM client, schemas, prompts and
 
 ## Scheduling
 
-- **Scheduler service is shared with backend** — the worker calls the same scheduler path humans use to re-arm deadlines
-  on ready / un-ready / skip-grace events. One code path, no divergence.
-- **On commit after AI order submission**, invoke the scheduler so AI-last-ready triggers grace instead of waiting the
-  full deadline.
+- **Clock rules are shared with backend** in `@diplomacy/queues`: `planClockChange` decides, the `scheduler_gen` bump
+  happens in the same transaction, and `swapResolution` swaps the job after commit. One code path, no divergence.
+- **On commit after AI order submission**, apply the clock change so AI-last-ready triggers grace instead of waiting the
+  full deadline. A ready AI counts as a skip-grace vote (`summarizeReadiness`); never store votes for it.
 
 ## Testing
 

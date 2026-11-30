@@ -1,8 +1,11 @@
+import type { Power } from '@diplomacy/game-types';
 import {
-  cancelResolution,
+  type AiTurnsQueue,
   type ClockChange,
   type PhaseClockQueue,
+  queueAiTurns,
   scheduleResolution,
+  swapResolution,
   triggerDelayMs,
 } from '@diplomacy/queues';
 import Redis from 'ioredis';
@@ -16,6 +19,7 @@ export interface ClockPhase {
   readonly id: string;
   readonly gameId: string;
   readonly deadlineAt: Date;
+  readonly schedulerGen: number;
 }
 
 // A clock change decided inside a transaction, applied to the queue once it commits.
@@ -26,7 +30,12 @@ export interface PendingClockChange {
   readonly nextGen: number;
 }
 
-let queue: PhaseClockQueue | undefined;
+export interface ClockQueues {
+  readonly clock: PhaseClockQueue;
+  readonly aiTurns: AiTurnsQueue;
+}
+
+let queues: ClockQueues | undefined;
 
 /**
  * The backend only adds and removes jobs, so its connection fails fast: with the offline queue
@@ -37,41 +46,37 @@ export function createPhaseClockConnection(redisUrl: string): Redis {
   return new Redis(redisUrl, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
 }
 
-/** Without a queue (no REDIS_URL) the backend schedules nothing. */
-export function initPhaseClock(clockQueue: PhaseClockQueue | undefined): void {
-  queue = clockQueue;
+/** Without queues (no REDIS_URL) the backend schedules nothing. */
+export function initPhaseClock(clockQueues: ClockQueues | undefined): void {
+  queues = clockQueues;
 }
 
-/** Arms the deadline of a newly created phase, whose scheduler generation is `gen`. */
-export async function armDeadline(phase: ClockPhase, gen: number): Promise<void> {
-  await guarded(phase, async (clock) => {
+/** Arms the deadline of a phase that just opened and queues a turn for each AI power in it. */
+export async function openPhase(phase: ClockPhase, aiPowers: readonly Power[]): Promise<void> {
+  await guarded(phase, async ({ clock, aiTurns }) => {
     await scheduleResolution(
       clock,
-      { gameId: phase.gameId, phaseId: phase.id, trigger: 'deadline', gen },
+      { gameId: phase.gameId, phaseId: phase.id, trigger: 'deadline', gen: phase.schedulerGen },
       triggerDelayMs('deadline', phase.deadlineAt),
     );
+    await queueAiTurns(aiTurns, phase, aiPowers);
   });
 }
 
 /** Replaces the armed job after a readiness change flipped the trigger. */
 export async function applyClockChange(pending: PendingClockChange): Promise<void> {
   const { phase, change, previousGen, nextGen } = pending;
-  await guarded(phase, async (clock) => {
-    const job = { gameId: phase.gameId, phaseId: phase.id };
-    await cancelResolution(clock, { ...job, trigger: change.from, gen: previousGen });
-    await scheduleResolution(
-      clock,
-      { ...job, trigger: change.to, gen: nextGen },
-      triggerDelayMs(change.to, phase.deadlineAt),
-    );
+  await guarded(phase, async ({ clock }) => {
+    await swapResolution(clock, phase, change, previousGen, nextGen);
   });
 }
 
 // The database change has already committed, so a Redis failure or timeout is logged rather than
 // failing the request. The phase keeps its deadline and scheduler generation in Postgres, and the
-// worker's reconcile arms it once it is overdue (DESIGN_DOC §10).
-async function guarded(phase: ClockPhase, work: (clock: PhaseClockQueue) => Promise<void>) {
-  if (!queue) {
+// worker's reconcile arms it once it is overdue (DESIGN_DOC §10); an AI turn that wasn't queued
+// leaves that power to the phase defaults.
+async function guarded(phase: ClockPhase, work: (clockQueues: ClockQueues) => Promise<void>) {
+  if (!queues) {
     return;
   }
   let timer: NodeJS.Timeout | undefined;
@@ -82,7 +87,7 @@ async function guarded(phase: ClockPhase, work: (clock: PhaseClockQueue) => Prom
     );
   });
   try {
-    await Promise.race([work(queue), timeout]);
+    await Promise.race([work(queues), timeout]);
   } catch (err) {
     logger.error({ err, phaseId: phase.id, gameId: phase.gameId }, 'phase clock update failed');
   } finally {
