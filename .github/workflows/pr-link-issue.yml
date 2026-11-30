@@ -43,8 +43,10 @@ jobs:
           fi
 
           # addCloseIssueReferences is idempotent: GitHub dedupes repeat calls
-          # with the same (issue, pr) pair.
-          gh api graphql \
+          # with the same (issue, pr) pair. GitHub caps how many PRs can be linked
+          # to one issue by hand; past that the link is skipped with a warning,
+          # since it is a convenience and shouldn't fail the PR.
+          if ! output=$(gh api graphql \
             -f query='
               mutation($issueId: ID!, $prId: ID!) {
                 addCloseIssueReferences(input: { issueId: $issueId, pullRequestIds: [$prId] }) {
@@ -53,4 +55,12 @@ jobs:
               }
             ' \
             -F issueId="$ISSUE_ID" \
-            -F prId="$PR_ID"
+            -F prId="$PR_ID" 2>&1); then
+            if grep -q "exceeds manual reference limit" <<< "$output"; then
+              echo "::warning::Issue #$ISSUE_NUMBER already has the most PRs GitHub allows linked by hand; skipped linking PR #$PR_NUMBER."
+              exit 0
+            fi
+            echo "$output"
+            exit 1
+          fi
+          echo "$output"
