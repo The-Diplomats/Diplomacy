@@ -13,9 +13,10 @@ const CONTROL = /(?![\t\n\r])\p{Cc}/u;
 
 // Unicode's own list of characters that render as nothing (zero-width spaces and joiners,
 // direction marks, the combining grapheme joiner, variation selectors, tag characters, fillers).
-const IGNORABLE = /^\p{Default_Ignorable_Code_Point}$/u;
-const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
-const ZERO_WIDTH_JOINER = 0x200d;
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+const IGNORABLES = /\p{Default_Ignorable_Code_Point}/gu;
+// Unicode's list of valid emoji sequences (UTS #51), which use some of those characters.
+const EMOJI_SEQUENCE = /\p{RGI_Emoji}/gv;
 
 /**
  * The form chat text is checked and stored in, following Unicode's guidance for user text (UTS
@@ -55,31 +56,18 @@ export function checkMessageText(raw: string): MessageTextCheck {
 }
 
 /**
- * Removes ignorable characters except where an emoji needs them: a variation selector or tag
- * character right after an emoji (presentation, subdivision flags like England's) and a zero-width
- * joiner between two emoji (family, profession emoji). One pass, so linear in the length.
+ * Removes ignorable characters everywhere except inside a valid emoji sequence, which needs its
+ * joiners, selectors and tags (family emoji, keycaps, flags like England's). Linear in the length.
  */
 function dropIgnorable(text: string): string {
-  const characters = Array.from(text);
-  const kept: string[] = [];
-  let inEmoji = false;
-  characters.forEach((character, index) => {
-    if (!IGNORABLE.test(character)) {
-      kept.push(character);
-      inEmoji = EMOJI.test(character);
-      return;
-    }
-    const point = character.codePointAt(0) ?? 0;
-    if (point === ZERO_WIDTH_JOINER) {
-      if (inEmoji && EMOJI.test(characters[index + 1] ?? '')) {
-        kept.push(character);
-      }
-      inEmoji = false;
-      return;
-    }
-    if (inEmoji) {
-      kept.push(character);
-    }
-  });
-  return kept.join('');
+  if (!IGNORABLE.test(text)) {
+    return text;
+  }
+  let kept = '';
+  let from = 0;
+  for (const emoji of text.matchAll(EMOJI_SEQUENCE)) {
+    kept += text.slice(from, emoji.index).replace(IGNORABLES, '') + emoji[0];
+    from = emoji.index + emoji[0].length;
+  }
+  return kept + text.slice(from).replace(IGNORABLES, '');
 }

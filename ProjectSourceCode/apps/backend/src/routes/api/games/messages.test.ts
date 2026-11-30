@@ -170,11 +170,14 @@ describe('POST /games/:gameId/messages', () => {
       text: '\uff46\uff55\uff43\uff4b this, \u202egnirts\u202c ok',
     });
     const emoji = await user.client.post(`/games/${gameId}/messages`, {
-      text: 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
+      text: 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3',
+    });
+    const overrideAfterEmoji = await user.client.post(`/games/${gameId}/messages`, {
+      text: '\u{1f600}\u202eabc\u202c',
     });
     const bell = await user.client.post(`/games/${gameId}/messages`, { text: 'ding\u0007' });
     const hidden = await user.client.post(`/games/${gameId}/messages`, {
-      text: 'f\u034fu\u034fc\u034fk, f\u00fack and caf\u00e9',
+      text: 'f\u034fu\u034fc\u034fk, f\u00fack, caf\u00e9 and Mont\u00e9n\u00e9gro',
     });
     const flag = await user.client.post(`/games/${gameId}/messages`, {
       text: 'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
@@ -185,10 +188,11 @@ describe('POST /games/:gameId/messages', () => {
 
     expect(folded.body.text).toBe('**** this, gnirts ok');
     expect(emoji.body.text).toBe(
-      'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525}',
+      'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467} and \u2764\ufe0f\u200d\u{1f525} 1\ufe0f\u20e3',
     );
+    expect(overrideAfterEmoji.body.text).toBe('\u{1f600}abc');
     expect(bell.status).toBe(400);
-    expect(hidden.body.text).toBe('****, **** and caf\u00e9');
+    expect(hidden.body.text).toBe('****, ****, caf\u00e9 and Mont\u00e9n\u00e9gro');
     expect(flag.body.text).toBe(
       'for \u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}',
     );

@@ -15,7 +15,7 @@ import { normalizeChatText } from './messages.js';
 const matcher = new RegExpMatcher({
   ...englishDataset.build(),
   blacklistMatcherTransformers: [baseLetters(), ...englishRecommendedBlacklistMatcherTransformers],
-  whitelistMatcherTransformers: englishRecommendedWhitelistMatcherTransformers,
+  whitelistMatcherTransformers: [baseLetters(), ...englishRecommendedWhitelistMatcherTransformers],
 });
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -53,7 +53,8 @@ const COMBINING_MARK = /^\p{M}$/u;
 /**
  * Matches letters by their base form: an accented letter counts as the plain one, and combining
  * marks stacked on a letter are skipped, so "f\u00fack" or a word buried in marks is still caught.
- * Only for matching; the stored text keeps its accents.
+ * Used for the whitelist too, so an accented innocent word ("Mont\u00e9n\u00e9gro") is still let
+ * through. Only for matching; the stored text keeps its accents.
  */
 function baseLetters() {
   return createSimpleTransformer((code) => {
