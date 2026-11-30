@@ -17,14 +17,19 @@
   },
   "dependencies": {
     "bullmq": "catalog:",
+    "@diplomacy/adjudicator": "workspace:^",
     "@diplomacy/ai": "workspace:^",
     "@diplomacy/contracts": "workspace:^",
+    "@diplomacy/db": "workspace:^",
+    "@diplomacy/game-types": "workspace:^",
     "@diplomacy/queues": "workspace:^",
+    "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
     "pino": "catalog:",
     "@socket.io/redis-emitter": "catalog:"
   },
   "devDependencies": {
+    "dotenv": "catalog:",
     "pino-pretty": "catalog:",
     "socket.io": "catalog:",
     "socket.io-client": "catalog:",

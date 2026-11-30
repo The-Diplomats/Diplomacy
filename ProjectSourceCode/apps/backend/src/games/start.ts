@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 
 import { initialBoard } from '@diplomacy/adjudicator';
 import { type Power, POWERS } from '@diplomacy/game-types';
+import { phaseDeadlineAt } from '@diplomacy/queues';
 
 import type { Game } from '../repositories/games.js';
 import type { Phase } from '../repositories/phases.js';
@@ -45,7 +46,7 @@ export async function startGame(
     season: board.season,
     phaseType: board.phaseType,
     boardState: board,
-    deadlineAt: new Date(now.getTime() + game.movementDeadlineSeconds * 1000),
+    deadlineAt: phaseDeadlineAt(board.phaseType, game.movementDeadlineSeconds, now),
   });
   await transaction.games.markActive(game.id, now);
   return phase;

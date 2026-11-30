@@ -35,9 +35,18 @@ Worker jobs **must be safe to run twice** — BullMQ retries on failure, and sta
   inserting AI orders. Already written → no-op.
 - **Scheduler generation**: deadline/grace jobs carry a `scheduler_gen` in the payload. Handler checks
   `phases.scheduler_gen` matches before acting; mismatch → stale job, no-op. See `DESIGN_DOC.md` §10.
-- **JobId pattern**: `<job-type>-<game-id>-<scope>-<phase-id>[-gen<N>]`. For one-shot-per-phase jobs (like
-  `ai-take-turn`), no `gen` suffix. For reschedulable jobs (deadline, grace), include `gen<N>` so BullMQ dedup doesn't
-  swallow re-enqueues while the prior job is still `active`.
+- **JobIds come from `@diplomacy/queues` helpers** (`aiTurnJobId`, `resolveJobId`), never built inline. One-shot jobs
+  like `ai-take-turn` have no `gen`. Resolve jobs are `<trigger>-<phase-id>-<gen>` so BullMQ dedup doesn't swallow a
+  re-arm while the prior job is still `active`.
+- **Don't drop a job that came too early; delay it.** `job.moveToDelayed(timestamp, token)` then
+  `throw new DelayedError()` keeps the same job id. Re-adding the id would be swallowed by the running job.
+- **Lock the phase before the game**, and the game `FOR NO KEY UPDATE`, as `resolve-phase` does. A path that locks them
+  the other way round can deadlock with a resolution.
+- **After commit, a failed queue call is logged, not thrown.** A retry would find the phase resolved and do nothing;
+  `reconcile-phases` arms the phase once it is overdue.
+- **Throw what a retry can't fix as is.** `phaseClockBackoffMs` retries transient errors (`isTransientError`) until the
+  service is back and stops anything else after 5 attempts. Don't wrap a connection error in a new error without
+  `cause`, or it stops being recognised as transient.
 
 ## Cross-process events
 

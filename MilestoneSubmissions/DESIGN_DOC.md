@@ -509,12 +509,12 @@ Built: every Auth and Auth (OAuth) row, both Messages rows, and the Games rows e
 
 Not covered by OpenAPI. Typed via hand-written TS in `packages/contracts/src/sockets/events.ts`:
 
-- `phase:resolved`, payload includes new board state + resolution results
+- `phase:resolved`, payload includes the resolved phase id, each order's result keyed by unit, and the next phase (null when the game ended); readiness is per player, so clients fetch it
 - `ready:changed`, N/M counter update
 - `skip-grace:changed`, N/M counter update
 - `message:new`, new chat message
 - `cd:changed`, civil disorder status change; payload includes `player_id`, current `afk_counter`, and `locked` flag
-- `game:ended`, game concluded (with reason)
+- `game:ended`, game concluded: `status` (`finished` / `abandoned`) and `winnerPower` (null for a draw or abandonment)
 
 ---
 
@@ -595,16 +595,22 @@ SELECT resolved_at, deadline_at, scheduler_gen FROM phases WHERE id = $1 FOR UPD
 
 -- If resolved_at IS NOT NULL → commit no-op.
 -- If payload.gen != scheduler_gen → commit no-op (stale, superseded by re-arm).
+-- If the game isn't active → commit no-op.
 -- Else re-derive the trigger's current validity:
---   trigger = 'grace'     → recompute all-affected-ready; if false, no-op (stale).
---   trigger = 'immediate' → recompute all-affected skip-grace; if false, no-op.
---   trigger = 'deadline'  → require NOW() >= deadline_at; else no-op.
+--   trigger = 'grace' or 'immediate' → recompute liveTrigger(readiness); if it differs,
+--                                      arm the live trigger at the same gen instead (no-op here).
+--   trigger = 'deadline'  → if the worker's clock is still before deadline_at, move this job to
+--                           delayed until deadline_at (same job id) instead of resolving.
 -- Otherwise resolve and write resolved_at = NOW().
 ```
 
-The row lock serializes concurrent workers; the trigger-freshness check prevents a stale grace or deadline from resolving against invalidated state. `queue.remove()` calls remain best-effort optimizations.
+The row lock serializes concurrent workers; the trigger-freshness check prevents a stale grace or deadline from resolving against invalidated state. `queue.remove()` calls remain best-effort optimizations. The deadline check uses the worker's own clock both to compare and to re-delay, so drift between the backend that set the delay and the worker that fired it can't drop a deadline.
 
-**Scheduler generation on jobIds**: `deadline-${phaseId}-${gen}`, `grace-${phaseId}-${gen}` and `immediate-${phaseId}-${gen}`, all on the `phase-clock` queue; exactly one job per phase carries the current `gen` (a superseded job can linger briefly when two requests' queue calls interleave, and the gen check drops it). Jobs retry 5 times with exponential backoff from 5 s. The backend's queue connection fails fast and its calls time out after 3 s, so a Redis outage never holds a request; the committed `scheduler_gen` stays authoritative. Each cancel/re-enqueue bumps `phases.scheduler_gen` so BullMQ dedup can't swallow the re-arm when the old job is still `active`. Handler validates `payload.gen === phases.scheduler_gen` alongside the trigger-freshness check; stale `gen` → no-op.
+**Resolving** (one transaction): default orders (below) fill every unit nobody ordered and are written as order rows; every order row gets its `result`; each affected human who sent no orders and wasn't ready at resolution gets `afk_counter + 1`, locking at 3 (§9); `resolved_at` is set. Then exactly one of: a solo winner finishes the game; a lock in this phase leaving fewer than 2 unlocked humans abandons it; otherwise the next phase is created with `scheduler_gen = 0` and its deadline from the per-type table below. Ending a game leaves it with no open phase. After commit the worker arms the new phase's live trigger and emits `phase:resolved`, then `cd:changed` per changed seat and `game:ended` when the game ended, all to `game:<id>`.
+
+**Reconcile** (`reconcile-phases` on the same queue): committing a clock change to Postgres and queueing its job in Redis are two writes, so a Redis failure after commit, a job that stopped retrying, or lost Redis data can leave an open phase with no job. Each of those ends with the phase still open after its deadline, so reconcile reads phases of active games still open 5 minutes past `deadline_at`, oldest first and at most 500 per run, and arms `liveTrigger(readiness)` at the current `scheduler_gen` for each. It skips a phase whose job id is already pending or running and replaces a retained failed one. The read goes through the partial index `phases_open_deadline_idx` (`deadline_at` where `resolved_at IS NULL`), so resolved history never enters the scan and a healthy system reads no rows. It runs daily (a BullMQ job scheduler; each run wakes a suspended Neon compute, so no more often), when the worker starts, and when the worker's Redis connection comes back. A phase that lost its job is therefore resolved at most a day after its deadline; restarting the worker forces a run (`platform/runbooks/phase-clock.md`).
+
+**Scheduler generation on jobIds**: `deadline-${phaseId}-${gen}`, `grace-${phaseId}-${gen}` and `immediate-${phaseId}-${gen}`, all on the `phase-clock` queue; exactly one job per phase carries the current `gen` (a superseded job can linger briefly when two requests' queue calls interleave, and the gen check drops it). Retries depend on the error. A transient one (database or Redis unreachable, connection lost, too many connections, deadlock or serialization failure, found anywhere in the error's `cause` chain) is retried until it succeeds, so an outage of any length ends with the phase resolved; the attempt fails before doing work, so retrying costs almost nothing. Any other error (a bug, bad data) gets 5 attempts and then the job fails into BullMQ's failed list and is logged as an error, so a job that can never succeed doesn't keep the database awake. Delays start at 5 s and double up to 5 minutes, less up to 20% jitter. Once the cause is fixed and deployed, the next reconcile after the phase is 5 minutes overdue re-arms it. The backend's queue connection fails fast and its calls time out after 3 s, so a Redis outage never holds a request; the committed `scheduler_gen` stays authoritative. Each trigger change the backend makes bumps `phases.scheduler_gen` so BullMQ dedup can't swallow the re-arm when the old job is still `active`. The worker's re-arm and reconcile keep the gen and replace a retained failed job with the same id instead. Handler validates `payload.gen === phases.scheduler_gen` alongside the trigger-freshness check; stale `gen` → no-op.
 
 **Deadline computation (per phase type):**
 
@@ -622,14 +628,17 @@ The backend persists the absolute `deadline_at` on the `phases` row so the un-re
 
 1. **Unanimous skip-grace** → immediate
 2. **All affected ready + 30s grace elapsed** → scheduled
-3. **Deadline reached** → fallback. Backend applies per-phase-type defaults _before_ invoking the adjudicator so the adjudicator always sees a complete order set:
-   - **Movement**: missing orders → Hold
-   - **Retreat**: missing retreats → Disband (dislodged unit disbanded)
-   - **Build**: missing order with positive build delta → **waive** (no unit added); missing order with negative delta → auto-disband farthest-from-home (Avalon Hill convention). A power never loses units from a positive delta.
+3. **Deadline reached** → fallback.
+
+Whatever the trigger, the worker applies per-phase-type defaults _before_ invoking the adjudicator so the adjudicator always sees a complete order set:
+
+- **Movement**: missing orders → Hold
+- **Retreat**: missing retreats → Disband (dislodged unit disbanded)
+- **Build**: missing order with positive build delta → **waive** (no unit added); missing order with negative delta → auto-disband farthest-from-home (Avalon Hill convention). A power never loses units from a positive delta.
 
 **Auto-skip empty phases:**
 
-When a prior phase resolves and the backend chooses the next phase to create:
+When a prior phase resolves, the adjudicator's next board skips phases nobody has a decision in:
 
 - Next-is-Retreat → dislodged units with no legal retreat are disbanded on the spot. If no dislodged unit is left → **skip the Retreat phase** (no phase row created, no deadline job). A skipped Spring Retreat advances to Fall Movement; a skipped Fall Retreat goes on to the Next-is-Build check.
 - Next-is-Build → a power owed builds but holding no unoccupied home supply center it still owns is waived on the spot. If no power is left with a build or disband to make → **skip entirely**, advance.
@@ -642,7 +651,7 @@ Only decision-bearing phases exist in Postgres. Players never see a 24h-stale UI
 - Retreat: only powers with a dislodged unit that has a legal retreat
 - Build: only powers with a disband owed, or a build owed and a free home supply center to place it
 
-The all-affected-ready check in the sequence above is per-phase-type by this definition. AI powers become ready when their turn commits (orders and phase_readiness Ready + Skip-grace in the same transaction, see §11); until then a phase with AI powers can't end early.
+The all-affected-ready check in the sequence above is per-phase-type by this definition. Locked seats are never affected; a phase whose only decisions belong to locked seats arms `immediate`, since defaults stand in and nobody can join the affected set later. AI powers become ready when their turn commits (orders and phase_readiness Ready + Skip-grace in the same transaction, see §11); until then a phase with AI powers can't end early.
 
 ---
 

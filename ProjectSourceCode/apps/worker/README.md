@@ -1,7 +1,8 @@
 # worker
 
-Diplomacy background job consumer. Listens on the `notifications` and `ai-turns` BullMQ queues, dispatches jobs to
-handlers, and broadcasts socket events via `@socket.io/redis-emitter` to the backend's connected clients.
+Diplomacy background job consumer. Listens on the `notifications`, `ai-turns` and `phase-clock` BullMQ queues,
+dispatches jobs to handlers, and broadcasts socket events via `@socket.io/redis-emitter` to the backend's connected
+clients.
 
 ## Local setup
 
@@ -12,11 +13,12 @@ cp .env.example .env
 # edit REDIS_URL if your Redis isn't at the default
 ```
 
-The dev script loads `.env` strictly: missing `REDIS_URL` causes startup failure.
+The dev script loads `.env` strictly: missing `REDIS_URL` or `DATABASE_URL` causes startup failure.
 
 ### Required env vars
 
 - `REDIS_URL`: BullMQ queue connection + Socket.IO redis-emitter publishing. Both use the same Redis instance.
+- `DATABASE_URL`: Postgres, for phase resolution. In the cloud this is the same pooled URL the backend uses.
 
 ### Optional env vars
 
@@ -31,7 +33,8 @@ With neither, AI turns are disabled and the worker logs a warning.
 ## Scripts
 
 - `pnpm --filter worker dev`: hot-reload dev server (tsx watch)
-- `pnpm --filter worker test`: Vitest. Redis-backed tests skip if `REDIS_URL` unset.
+- `pnpm --filter worker test`: Vitest, loading `.env`. The phase-clock tests need Postgres (migrated) and Redis, so
+  bring the stack up with `pnpm dev` first.
 - `pnpm --filter worker... build`: compile worker + its workspace deps in dep order
 - `pnpm --filter worker start`: run compiled dist/index.js
 - `pnpm --filter worker ai:smoke`: one structured LLM call through the worker's AI setup and `.env` settings (live calls
@@ -39,7 +42,7 @@ With neither, AI turns are disabled and the worker logs a warning.
 
 ## Queues
 
-Consumes jobs from the `notifications` and `ai-turns` queues defined in `@diplomacy/queues`.
+Consumes jobs from the `notifications`, `ai-turns` and `phase-clock` queues defined in `@diplomacy/queues`.
 
 ### Job types
 
@@ -47,6 +50,15 @@ Consumes jobs from the `notifications` and `ai-turns` queues defined in `@diplom
   Event name and payload are typed against `ServerToClientEvents` from `@diplomacy/contracts`.
 - `ai-take-turn` (`ai-turns`): one AI power's turn in one phase; the handler is a stub that logs the request. One job at
   a time; a provider 429 pauses the queue for its `retry-after` and requeues the job without using an attempt.
+- `resolve-phase` (`phase-clock`): resolves one phase under its row lock. Drops a job whose generation is stale, delays
+  a deadline job that fired early, fills in default orders, adjudicates, counts missed phases (a human seat locks at 3;
+  saving orders resets the count), then either ends the game (solo win, or fewer than 2 unlocked humans) or opens the
+  next phase and arms its trigger. Emits `phase:resolved`, `cd:changed` and `game:ended` to the game room. An
+  unreachable database or Redis is retried until it is back; any other error stops the job after 5 attempts. Backoff
+  starts at 5 s and doubles up to 5 minutes, with jitter.
+- `reconcile-phases` (`phase-clock`): arms the job of every phase still open 5 minutes past its deadline that has none,
+  at most 500 per run, oldest first. Runs daily, at worker startup, and after the worker's Redis connection comes back.
+  Stuck phases: `platform/runbooks/phase-clock.md`.
 
 ## Adding a new broadcast event
 
@@ -89,31 +101,29 @@ typed event via Socket.IO.
 When a job needs to do work beyond broadcasting (DB writes, state transitions, external calls, chained enqueues), add a
 new job type with its own handler.
 
-Example: `phase:resolve` runs the adjudicator, writes the resolved state to Postgres, then broadcasts.
+Example: `draw-tally` counts a game's draw votes, writes the result to Postgres, then broadcasts.
 
-1. In `@diplomacy/queues`, define the payload and an `addPhaseResolve` helper:
+1. In `@diplomacy/queues`, define the payload and an `addDrawTally` helper:
 
    ```ts
-   // packages/queues/src/notifications.ts (or a new file if phase jobs grow)
-   export interface PhaseResolvePayload {
+   // packages/queues/src/notifications.ts (or a new file if the job grows)
+   export interface DrawTallyPayload {
      gameId: string;
-     phaseId: string;
    }
 
-   export async function addPhaseResolve(queue: Queue, data: PhaseResolvePayload) {
-     return queue.add('phase:resolve', data);
+   export async function addDrawTally(queue: Queue, data: DrawTallyPayload) {
+     return queue.add('draw-tally', data);
    }
    ```
 
-2. Create a handler at `src/handlers/phase-resolve.ts` as a factory that takes its own dependencies (adjudicator
-   function, DB client, emitter, etc.):
+2. Create a handler at `src/handlers/draw-tally.ts` as a factory that takes its own dependencies (DB client, emitter,
+   etc.):
 
    ```ts
-   export function createPhaseResolveHandler(deps: { emitter: DiplomacyEmitter; db: DbClient }) {
-     return async function handlePhaseResolve(job: Job<PhaseResolvePayload>) {
-       const result = adjudicator.resolve(await deps.db.loadPhase(job.data.phaseId));
-       await deps.db.savePhase(result);
-       deps.emitter.to(`game:${job.data.gameId}`).emit('phase:resolved', { ... });
+   export function createDrawTallyHandler(deps: { emitter: DiplomacyEmitter; db: DbClient }) {
+     return async function handleDrawTally(job: Job<DrawTallyPayload>) {
+       const ended = await tallyDrawVotes(deps.db, job.data.gameId);
+       deps.emitter.to(gameRoom(job.data.gameId)).emit('game:ended', ended);
      };
    }
    ```
@@ -121,14 +131,14 @@ Example: `phase:resolve` runs the adjudicator, writes the resolved state to Post
 3. Wire the handler in `src/worker.ts`'s dispatch under a new case:
 
    ```ts
-   if (job.name === 'phase:resolve') {
-     return options.handlePhaseResolve(job as Job<PhaseResolvePayload>);
+   if (job.name === 'draw-tally') {
+     return options.handleDrawTally(job as Job<DrawTallyPayload>);
    }
    ```
 
 4. Instantiate in `src/index.ts` with its dependencies and pass to `createWorker`.
 
-5. Add integration test coverage at `src/handlers/phase-resolve.test.ts` using the same real-Redis pattern as
+5. Add integration test coverage at `src/handlers/draw-tally.test.ts` using the same real-Redis pattern as
    `broadcast.test.ts`.
 
 Pick the broadcast approach whenever possible: it's cheaper and keeps the queue's job-type surface small. Reach for a

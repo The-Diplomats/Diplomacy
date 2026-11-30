@@ -252,6 +252,46 @@ describe('readiness', () => {
     const phase = (await first.client.get(`/games/${gameId}/phases/current`)).body as Phase;
     expect(phase.readiness).toMatchObject({ graceActive: false, skipGraceVotes: 0 });
   });
+
+  test('a request that waited while the phase resolved is refused, not applied to the next one', async () => {
+    const { gameId, humans } = await startedGame(3);
+    const [first] = humans;
+    const [current] = await db.select().from(phases).where(eq(phases.gameId, gameId));
+    if (!first || !current) {
+      throw new Error('expected a player and a phase');
+    }
+
+    // Stands in for the worker: hold the phase lock, resolve it and open its successor.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = () => {};
+    const resolving = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const resolution = db.transaction(async (transaction) => {
+      await transaction.select().from(phases).where(eq(phases.id, current.id)).for('update');
+      await transaction
+        .update(phases)
+        .set({ resolvedAt: new Date() })
+        .where(eq(phases.id, current.id));
+      const { id: _resolvedId, ...successor } = current;
+      await transaction.insert(phases).values({ ...successor, season: 'fall', resolvedAt: null });
+      locked();
+      await held;
+    });
+    await resolving;
+
+    const waiting = first.client.post(`/games/${gameId}/phases/current/ready`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await resolution;
+
+    const res = await waiting;
+    expect(res.status).toBe(409);
+    expect(res.body.detail).toMatch(/resolved while this request was waiting/);
+  });
 });
 
 async function signedInUser(): Promise<{ client: Client; userId: string }> {

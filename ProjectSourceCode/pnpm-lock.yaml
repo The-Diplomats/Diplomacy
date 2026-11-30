@@ -514,12 +514,21 @@ importers:
 
   apps/worker:
     dependencies:
+      '@diplomacy/adjudicator':
+        specifier: workspace:^
+        version: link:../../packages/adjudicator
       '@diplomacy/ai':
         specifier: workspace:^
         version: link:../../packages/ai
       '@diplomacy/contracts':
         specifier: workspace:^
         version: link:../../packages/contracts
+      '@diplomacy/db':
+        specifier: workspace:^
+        version: link:../../packages/db
+      '@diplomacy/game-types':
+        specifier: workspace:^
+        version: link:../../packages/game-types
       '@diplomacy/queues':
         specifier: workspace:^
         version: link:../../packages/queues
@@ -529,6 +538,9 @@ importers:
       bullmq:
         specifier: 'catalog:'
         version: 6.5.3(ioredis@5.11.1(supports-color@10.2.2))(pg@8.23.1)
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 5.11.1(supports-color@10.2.2)
@@ -542,6 +554,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      dotenv:
+        specifier: 'catalog:'
+        version: 17.4.2
       pino-pretty:
         specifier: 'catalog:'
         version: 13.2.0

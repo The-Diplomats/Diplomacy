@@ -39,6 +39,10 @@ const NOT_FOUND: Failure = { status: 404, detail: 'Game not found.' };
 const NO_PHASE: Failure = { status: 404, detail: 'This game has no phase in progress.' };
 const LOCKED: Failure = { status: 403, detail: 'Your seat is locked for missing phases.' };
 const NOTHING_TO_DO: Failure = { status: 409, detail: 'You have nothing to do this phase.' };
+const PHASE_RESOLVED: Failure = {
+  status: 409,
+  detail: 'The phase resolved while this request was waiting. Reload the new phase.',
+};
 
 type OrdersOutcome =
   | { kind: 'failure'; failure: Failure }
@@ -133,7 +137,7 @@ phasesRouter.put(
       const seat = await transaction.players.findByUserInGame({ gameId, userId: user.id });
       const phase = seat ? await transaction.phases.lockCurrent(gameId) : null;
       if (!seat || !phase) {
-        return { kind: 'failure', failure: seat ? NO_PHASE : NOT_FOUND };
+        return { kind: 'failure', failure: await missingPhase(transaction, gameId, seat) };
       }
       if (seat.locked || seat.power === null) {
         return { kind: 'failure', failure: LOCKED };
@@ -310,7 +314,7 @@ async function changeReadiness(
     const seat = await transaction.players.findByUserInGame({ gameId, userId });
     const phase = seat ? await transaction.phases.lockCurrent(gameId) : null;
     if (!seat || !phase) {
-      return { kind: 'failure', failure: seat ? NO_PHASE : NOT_FOUND };
+      return { kind: 'failure', failure: await missingPhase(transaction, gameId, seat) };
     }
     const before = await currentSummary(transaction, phase);
     const failure = await change(transaction, { seat, summary: before });
@@ -377,6 +381,20 @@ async function currentSummary(
     await repositories.players.findByGame(phase.gameId),
     await repositories.phaseReadiness.listByPhase(phase.id),
   );
+}
+
+// A request that waited on the lock while the worker resolved the phase finds no open phase, since
+// its successor was inserted after the locking statement began. A fresh read sees the successor;
+// the request was meant for the old phase, so it is refused rather than applied to the new one.
+async function missingPhase(
+  transaction: TransactionDb,
+  gameId: string,
+  seat: PlayerSeat | null,
+): Promise<Failure> {
+  if (!seat) {
+    return NOT_FOUND;
+  }
+  return (await transaction.phases.findCurrent(gameId)) ? PHASE_RESOLVED : NO_PHASE;
 }
 
 function toOrderBody(saved: SavedOrder): OrderBody {
