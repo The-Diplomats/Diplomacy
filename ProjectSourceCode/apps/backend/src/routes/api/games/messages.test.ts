@@ -135,6 +135,40 @@ describe('POST /games/:gameId/messages', () => {
     expect(dmRes.status).toBe(400);
   });
 
+  test('refuses a message over 2000 characters before the profanity filter sees it', async () => {
+    const gameId = await createTestGame();
+    const user = await signedInUser();
+    await seatPlayer(gameId, user.userId);
+
+    const res = await user.client.post(`/games/${gameId}/messages`, { text: 'a'.repeat(2001) });
+
+    expect(res.status).toBe(400);
+  });
+
+  test('masks profanity in public chat and DMs, as stored and listed', async () => {
+    const gameId = await createTestGame();
+    const alice = await signedInUser();
+    const bob = await signedInUser();
+    await seatPlayer(gameId, alice.userId);
+    const bobId = await seatPlayer(gameId, bob.userId);
+
+    const publicRes = await alice.client.post(`/games/${gameId}/messages`, {
+      text: 'what the fuck, Austria. sh!t move',
+    });
+    const dmRes = await alice.client.post(`/games/${gameId}/messages/dm/${bobId}`, {
+      text: 'what the fuck',
+    });
+    const listed = await bob.client.get(`/games/${gameId}/messages`);
+
+    expect(publicRes.status).toBe(201);
+    expect(publicRes.body.text).toBe('what the ****, Austria. **** move');
+    expect((listed.body.messages as Message[]).map((message) => message.text)).toEqual([
+      'what the ****, Austria. **** move',
+    ]);
+    expect(dmRes.status).toBe(201);
+    expect(dmRes.body.text).toBe('what the ****');
+  });
+
   test('reject a message post if sender is in the body (reject attempted impersonation)', async () => {
     const gameId = await createTestGame();
     const user = await signedInUser();

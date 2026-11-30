@@ -6,8 +6,9 @@ import {
   LlmRateLimitError,
   type StructuredRequest,
 } from '@diplomacy/ai';
+import { maskProfanity } from '@diplomacy/contracts/chat-filter';
 import { aiMemory, type DbClient, messages, orders, phaseReadiness, phases } from '@diplomacy/db';
-import type { Power } from '@diplomacy/game-types';
+import { CLASSIC_PROVINCES, type Power, PROVINCE_CODES } from '@diplomacy/game-types';
 import {
   type AiTurnJobData,
   createPhaseClockQueue,
@@ -523,6 +524,58 @@ describe('ai chat', () => {
     expect(lines).toHaveLength(22);
   });
 
+  test('a public message naming a real target is dropped; bluffs and DMs go through', async () => {
+    const game = await seed();
+    const llm = scripted([
+      answer([move('ven', 'tyr')], 'secret', [
+        { to: 'public', text: 'Tyrolia looks lonely, just saying.' },
+        { to: 'public', text: 'anyone else think TYR is overrated' },
+        { to: 'public', text: 'feeling very Tyrolian today' },
+        { to: 'public', text: 'that was a neat trick' },
+        { to: 'public', text: 'Piedmont is looking mighty fine this fall.' },
+        { to: 'germany', text: 'I am taking Tyrolia, stay out.' },
+      ]),
+    ]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    const sent = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.fromPlayerId, seatOf(game, 'italy')));
+    expect(sent.map(({ text }) => text).sort()).toEqual([
+      'I am taking Tyrolia, stay out.',
+      'Piedmont is looking mighty fine this fall.',
+      'that was a neat trick',
+    ]);
+  });
+
+  test('an AI’s chat gets the same profanity mask as a player’s, and province names pass', async () => {
+    const game = await seed();
+    const llm = scripted([
+      answer([], 'clean', [
+        { to: 'public', text: 'what a shit week for Austria' },
+        { to: 'germany', text: 'shit, fine, deal' },
+      ]),
+    ]);
+
+    await handler(llm)(job(game, 'italy'));
+
+    const sent = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.fromPlayerId, seatOf(game, 'italy')));
+    expect(sent.map(({ text }) => text).sort()).toEqual([
+      '****, fine, deal',
+      'what a **** week for Austria',
+    ]);
+    const words = [
+      ...PROVINCE_CODES,
+      ...PROVINCE_CODES.map((code) => CLASSIC_PROVINCES[code].name),
+    ];
+    expect(words.filter((word) => maskProfanity(word) !== word)).toEqual([]);
+  });
+
   test('messages go through the chat rules: real recipients, not empty, cut and capped', async () => {
     const game = await seed();
     const llm = scripted([
@@ -532,7 +585,7 @@ describe('ai chat', () => {
         { to: 'public', text: '   ' },
         { to: 'public', text: 'bad\u0000byte' },
         { to: 'public', text: 'x'.repeat(600) },
-        { to: 'england', text: 'One.' },
+        { to: 'england', text: 'One \u2014 truly.' },
         { to: 'france', text: 'Two.' },
         { to: 'turkey', text: 'Three, over the cap.' },
       ]),
@@ -544,7 +597,7 @@ describe('ai chat', () => {
       .select()
       .from(messages)
       .where(eq(messages.fromPlayerId, seatOf(game, 'italy')));
-    expect(sent.map(({ text }) => text).sort()).toEqual(['One.', 'Two.', 'x'.repeat(500)]);
+    expect(sent.map(({ text }) => text).sort()).toEqual(['One, truly.', 'Two.', 'x'.repeat(500)]);
   });
 
   test('a turn that ends on the defaults sends none of its rejected answers’ messages', async () => {

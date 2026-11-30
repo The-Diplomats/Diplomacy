@@ -9,12 +9,15 @@ import {
   isTurnAnswer,
   type LlmClient,
   LlmRateLimitError,
+  plainChat,
   PUBLIC_CHAT,
   retryTurnRequest,
   type StructuredRequest,
   type TurnContext,
+  voiceFor,
 } from '@diplomacy/ai';
 import { checkMessageText, gameRoom, type Message, playerRoom } from '@diplomacy/contracts';
+import { maskProfanity } from '@diplomacy/contracts/chat-filter';
 import {
   aiMemory,
   type DbClient,
@@ -35,6 +38,7 @@ import {
   CLASSIC_PROVINCES,
   type Order,
   type Power,
+  POWERS,
   PROVINCE_CODES,
   type ProvinceCode,
 } from '@diplomacy/game-types';
@@ -56,6 +60,7 @@ import type { Job } from 'bullmq';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { TokenBudgetExceededError } from '../ai/budget.js';
+import { targetMentions } from '../ai/target-mentions.js';
 import type { DiplomacyEmitter } from '../emitter.js';
 import { logger } from '../log.js';
 
@@ -216,6 +221,7 @@ async function loadTurn(db: DbClient, { gameId, phaseId, power }: AiTurnJobData)
       ),
       context: {
         power,
+        voice: voiceFor(gameId, POWERS.indexOf(power)),
         year: board.year,
         season: board.season,
         phaseType: board.phaseType,
@@ -277,7 +283,7 @@ async function decide(
     if (checked.problems.length === 0) {
       return {
         orders: checked.orders,
-        messages: cleanMessages(turn, answer.messages),
+        messages: cleanMessages(turn, answer.messages, checked.orders),
         // jsonb can't store a NUL, which would fail the whole commit.
         memory: answer.memory.replaceAll('\u0000', '').slice(0, AI_MEMORY_MAX_CHARS),
         source: 'llm',
@@ -389,19 +395,42 @@ async function commitTurn(
 
 /**
  * The model's messages as chat would accept them from a player: to public chat or a power that is
- * seated, through the same text rules, cut to length and capped per turn.
+ * seated, through the same text rules, cut to length and capped per turn. A public message naming
+ * one of its real targets is dropped too, and every message has profanity masked like a player's.
  */
-function cleanMessages(turn: Turn, answered: AiTurnAnswer['messages']): Decision['messages'] {
+function cleanMessages(
+  turn: Turn,
+  answered: AiTurnAnswer['messages'],
+  chosen: readonly Order[],
+): Decision['messages'] {
+  const giveaway = targetMentions(targetsOf(chosen));
   return answered
     .flatMap(({ to, text }) => {
       const recipient = to === PUBLIC_CHAT ? null : turn.seatsByPower.get(to);
-      const checked = checkMessageText(text.slice(0, AI_MESSAGE_MAX_CHARS));
+      const checked = checkMessageText(plainChat(text).slice(0, AI_MESSAGE_MAX_CHARS));
       if (recipient === undefined || recipient?.id === turn.seat.id || !checked.ok) {
         return [];
       }
-      return [{ to: recipient, text: checked.text }];
+      // Public chat must not give away where its units are going; a DM to an ally may.
+      if (recipient === null && giveaway?.test(checked.text)) {
+        return [];
+      }
+      return [{ to: recipient, text: maskProfanity(checked.text) }];
     })
     .slice(0, AI_MESSAGES_PER_TURN);
+}
+
+// The provinces the orders move, support, convoy or retreat into.
+function targetsOf(chosen: readonly Order[]): ProvinceCode[] {
+  return [
+    ...new Set(
+      chosen.flatMap((order) => ('to' in order && order.to ? [provinceCode(order.to)] : [])),
+    ),
+  ];
+}
+
+function provinceCode(location: string): ProvinceCode {
+  return (location.split('/')[0] ?? location) as ProvinceCode;
 }
 
 // The same events the backend sends for a player's message: public chat to the game, a DM to the
