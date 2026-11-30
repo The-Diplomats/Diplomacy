@@ -51,14 +51,14 @@ Consumes jobs from the `notifications`, `ai-turns` and `phase-clock` queues defi
 - `ai-take-turn` (`ai-turns`): one AI power's turn in one phase; the handler is a stub that logs the request. One job at
   a time; a provider 429 pauses the queue for its `retry-after` and requeues the job without using an attempt.
 - `resolve-phase` (`phase-clock`): resolves one phase under its row lock. Drops a job whose generation is stale, delays
-  a deadline job that fired early, fills in default orders, adjudicates, counts missed phases (a human seat locks at 3;
-  saving orders resets the count), then either ends the game (solo win, or fewer than 2 unlocked humans) or opens the
-  next phase and arms its trigger. Emits `phase:resolved`, `cd:changed` and `game:ended` to the game room. An
-  unreachable database or Redis is retried until it is back; any other error stops the job after 5 attempts. Backoff
-  starts at 5 s and doubles up to 5 minutes, with jitter.
+  a deadline job that fired early, fills in default orders, adjudicates, counts missed phases (3 in a row lock a human
+  seat; sending orders or being ready resets the count), then either ends the game (solo win, or fewer than 2 unlocked
+  humans) or opens the next phase and arms its trigger. Emits `phase:resolved`, `cd:changed` and `game:ended` to the
+  game room. An unreachable database or Redis is retried until it is back; any other error stops the job after 5
+  attempts. Backoff starts at 5 s and doubles up to 5 minutes, with jitter.
 - `reconcile-phases` (`phase-clock`): arms the job of every phase still open 5 minutes past its deadline that has none,
-  at most 500 per run, oldest first. Runs daily, at worker startup, and after the worker's Redis connection comes back.
-  Stuck phases: `platform/runbooks/phase-clock.md`.
+  in pages of 500 until none are left. Runs daily, at worker startup, and after the worker's Redis connection comes
+  back. Stuck phases: `platform/runbooks/phase-clock.md`.
 
 ## Adding a new broadcast event
 

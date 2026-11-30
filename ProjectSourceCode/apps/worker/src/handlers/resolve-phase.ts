@@ -207,19 +207,19 @@ async function resolveLocked(
     );
   }
 
-  // A human who had a decision, sent no orders and never readied missed the phase.
+  // A human who had a decision missed the phase by sending no orders and not being ready; taking
+  // part either way ends the run of misses, so only consecutive misses lock the seat.
   const submitted = new Set(stored.map((row) => row.playerId));
   const civilDisorder: CivilDisorderChanged[] = [];
   for (const seat of seats) {
-    if (
-      seat.isAi ||
-      !summary.affected.has(seat.id) ||
-      submitted.has(seat.id) ||
-      summary.ready.has(seat.id)
-    ) {
+    if (seat.isAi || !summary.affected.has(seat.id)) {
       continue;
     }
-    const afkCounter = seat.afkCounter + 1;
+    const tookPart = submitted.has(seat.id) || summary.ready.has(seat.id);
+    if (tookPart && seat.afkCounter === 0) {
+      continue;
+    }
+    const afkCounter = tookPart ? 0 : seat.afkCounter + 1;
     const locked = afkCounter >= AFK_LOCK_THRESHOLD;
     await transaction.update(players).set({ afkCounter, locked }).where(eq(players.id, seat.id));
     civilDisorder.push({ gameId: game.id, playerId: seat.id, afkCounter, locked });

@@ -9,7 +9,7 @@ import type {
 } from '@diplomacy/contracts';
 import { type DbClient, games, phases, players } from '@diplomacy/db';
 import type { Power } from '@diplomacy/game-types';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { resetAuthRateLimits } from '../../../middleware/auth-rate-limits.js';
@@ -266,8 +266,8 @@ describe('readiness', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let locked = () => {};
-    const resolving = new Promise<void>((resolve) => {
+    let locked = (_holderPid: number) => {};
+    const resolving = new Promise<number>((resolve) => {
       locked = resolve;
     });
     const resolution = db.transaction(async (transaction) => {
@@ -278,13 +278,16 @@ describe('readiness', () => {
         .where(eq(phases.id, current.id));
       const { id: _resolvedId, ...successor } = current;
       await transaction.insert(phases).values({ ...successor, season: 'fall', resolvedAt: null });
-      locked();
+      const { rows } = await transaction.execute<{ pid: number }>(
+        sql`SELECT pg_backend_pid() AS pid`,
+      );
+      locked(rows[0]?.pid ?? 0);
       await held;
     });
-    await resolving;
+    const holderPid = await resolving;
 
     const waiting = first.client.post(`/games/${gameId}/phases/current/ready`);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await untilBlockedBy(holderPid);
     release();
     await resolution;
 
@@ -293,6 +296,20 @@ describe('readiness', () => {
     expect(res.body.detail).toMatch(/resolved while this request was waiting/);
   });
 });
+
+// Waits until some session is queued behind a lock held by the session `holderPid`.
+async function untilBlockedBy(holderPid: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const { rows } = await db.execute<{ waiting: number }>(
+      sql`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE ${holderPid} = ANY(pg_blocking_pids(pid))`,
+    );
+    if ((rows[0]?.waiting ?? 0) > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`nothing blocked on session ${holderPid} within 5 s`);
+}
 
 async function signedInUser(): Promise<{ client: Client; userId: string }> {
   // Full games need more sign-ups than the per-IP registration limit allows in one test.

@@ -13,14 +13,16 @@ Not a stuck phase: AI seats never mark ready, so a game with AI seats always wai
 ## What recovers on its own
 
 Reconcile arms every phase still open 5 minutes past its deadline. It runs daily, when the worker starts, and when the
-worker's Redis connection comes back, so a phase that lost its job resolves at most a day after its deadline. A resolve
-job that fails because the database or Redis is unreachable retries until it succeeds, every 5 minutes at most, so an
-outage ends with the phase resolved. A job that fails for any other reason (a bug, bad data) stops after 5 attempts.
+worker's Redis connection comes back. A phase that lost its job is picked up by the first run once it is 5 minutes
+overdue: within 24 hours of that, sooner after a restart or reconnect. A resolve job that fails because the database or
+Redis is unreachable retries until it succeeds, every 5 minutes at most, so an outage ends with the phase resolved. A
+job that fails for any other reason (a bug, bad data) stops after 5 attempts.
 
 ## Fix
 
-**Past its deadline:** restart the worker. Startup runs reconcile, and the phase resolves within seconds. Needs Azure
-access:
+**At least 5 minutes past its deadline:** restart the worker. Startup runs reconcile, and the phase resolves within
+seconds. Reconcile skips phases less than 5 minutes overdue, so a restart sooner than that does nothing: if the deadline
+passed less than 5 minutes ago, hold off on the restart until it is 5 minutes past. Needs Azure access:
 
 ```sh
 az containerapp revision list -n ca-worker -g rg-diplomacy-<env> --query "[?properties.active].name" -o tsv

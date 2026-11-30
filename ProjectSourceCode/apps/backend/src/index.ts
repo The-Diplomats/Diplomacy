@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 import { createDbClient } from '@diplomacy/db';
-import { createPhaseClockQueue } from '@diplomacy/queues';
+import { createPhaseClockQueue, isTransientError } from '@diplomacy/queues';
 import cors from 'cors';
 
 import { createApp } from './app.js';
@@ -143,6 +143,13 @@ initRealtime(socketServer.io);
 const clockConnection = redisUrl ? createPhaseClockConnection(redisUrl) : undefined;
 clockConnection?.on('error', (err) => logger.error({ err }, 'phase clock redis error'));
 const clockQueue = clockConnection ? createPhaseClockQueue(clockConnection) : undefined;
+// Connection errors are logged just above; BullMQ re-emits them on the queue, which would
+// otherwise print them to stderr. Anything else the queue reports is logged.
+clockQueue?.on('error', (err) => {
+  if (!isTransientError(err)) {
+    logger.error({ err }, 'phase clock queue error');
+  }
+});
 initPhaseClock(clockQueue);
 if (!clockQueue) {
   logger.warn('REDIS_URL not set: phase deadlines and grace periods are not scheduled');

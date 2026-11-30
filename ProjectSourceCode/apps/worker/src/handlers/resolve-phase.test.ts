@@ -137,6 +137,28 @@ describe('resolve-phase', () => {
     ]);
   });
 
+  test('being ready ends a run of missed phases, so only consecutive misses count', async () => {
+    const game = await seed({
+      humans: ['france', 'england', 'germany'],
+      afkCounters: { england: 2 },
+    });
+    await markReady(game, 'england');
+
+    await handle(job(game, 'deadline'));
+
+    const [england] = await db
+      .select()
+      .from(players)
+      .where(eq(players.id, seatOf(game, 'england')));
+    expect(england).toMatchObject({ afkCounter: 0, locked: false });
+    expect(eventsNamed('cd:changed')).toContainEqual({
+      gameId: game.gameId,
+      playerId: seatOf(game, 'england'),
+      afkCounter: 0,
+      locked: false,
+    });
+  });
+
   test('a next job that can’t be queued doesn’t undo or fail the resolution', async () => {
     const game = await seed({ humans: ['france', 'england', 'germany'] });
     const unreachable = {

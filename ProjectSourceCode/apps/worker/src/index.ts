@@ -2,6 +2,7 @@ import { createDbClient } from '@diplomacy/db';
 import {
   createAiTurnsQueue,
   createPhaseClockQueue,
+  isTransientError,
   RECONCILE_INTERVAL_MS,
   RECONCILE_PHASES_JOB,
   requestReconcile,
@@ -61,17 +62,8 @@ const clockWorker = createPhaseClockWorker({
   handleReconcile: createReconcilePhasesHandler({ db, clock: clockQueue }),
 });
 
-// Reconcile daily, when the worker starts, and whenever its Redis connection comes back (Redis
-// data may be gone). Upserting by name keeps one daily schedule however many workers start.
-await clockQueue
-  .upsertJobScheduler(
-    RECONCILE_PHASES_JOB,
-    { every: RECONCILE_INTERVAL_MS },
-    { name: RECONCILE_PHASES_JOB, data: {} },
-  )
-  .catch((err: unknown) => {
-    logger.error({ err }, 'scheduling the daily phase clock reconcile failed');
-  });
+// Reconcile daily, when the worker starts, and whenever its Redis connection comes back. Redis
+// may have lost its data by then, the daily schedule included, so both moments register it again.
 reconcileClock('startup');
 let clockReconnecting = false;
 bullmqConnection.on('reconnecting', () => {
@@ -102,6 +94,16 @@ for (const queueWorker of [worker, aiTurnsWorker, clockWorker]) {
 
   queueWorker.on('error', (err) => {
     logger.error({ err }, 'worker error');
+  });
+}
+
+// BullMQ re-emits connection errors on every queue, which the connection listener below already
+// logs; without a listener a queue prints them to stderr. Anything else a queue reports is logged.
+for (const queue of [aiTurnsQueue, clockQueue]) {
+  queue.on('error', (err) => {
+    if (!isTransientError(err)) {
+      logger.error({ err, queue: queue.name }, 'queue error');
+    }
   });
 }
 
@@ -155,8 +157,15 @@ process.on('SIGINT', () => {
   void shutdown('SIGINT');
 });
 
+// Registers the daily schedule (upserting by name keeps one however many workers start) and
+// queues a reconcile now.
 function reconcileClock(reason: string): void {
-  requestReconcile(clockQueue).catch((err: unknown) => {
+  const schedule = clockQueue.upsertJobScheduler(
+    RECONCILE_PHASES_JOB,
+    { every: RECONCILE_INTERVAL_MS },
+    { name: RECONCILE_PHASES_JOB, data: {} },
+  );
+  Promise.all([schedule, requestReconcile(clockQueue)]).catch((err: unknown) => {
     logger.error({ err, reason }, 'requesting a phase clock reconcile failed');
   });
 }

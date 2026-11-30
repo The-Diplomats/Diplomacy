@@ -52,6 +52,20 @@ describe('reconcile-phases', () => {
     expect(jobs[0]?.opts.delay).toBe(0);
   });
 
+  test('pages past the first batch in a single run', async () => {
+    const first = await seed(overdue());
+    const second = await seed(overdue());
+
+    await createReconcilePhasesHandler({ db, clock, pageSize: 1 })();
+
+    expect((await jobsFor(first.phaseId)).map((job) => job.id)).toEqual([
+      `deadline-${first.phaseId}-0`,
+    ]);
+    expect((await jobsFor(second.phaseId)).map((job) => job.id)).toEqual([
+      `deadline-${second.phaseId}-0`,
+    ]);
+  });
+
   test('leaves phases that are not yet overdue alone', async () => {
     const justPassed = await seed(new Date(Date.now() - OVERDUE_AFTER_MS / 2));
     const upcoming = await seed(new Date(Date.now() + 3_600_000));
@@ -98,7 +112,6 @@ describe('reconcile-phases', () => {
   });
 });
 
-// Years past, so these sort ahead of any overdue phases a local database already holds.
 function overdue(): Date {
   return new Date(Date.now() - 5 * 365 * 86_400_000);
 }

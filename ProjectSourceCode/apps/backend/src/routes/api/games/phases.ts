@@ -134,11 +134,11 @@ phasesRouter.put(
     const submitted = req.body.orders;
 
     const outcome = await withTransaction(async (transaction): Promise<OrdersOutcome> => {
-      const seat = await transaction.players.findByUserInGame({ gameId, userId: user.id });
-      const phase = seat ? await transaction.phases.lockCurrent(gameId) : null;
-      if (!seat || !phase) {
-        return { kind: 'failure', failure: await missingPhase(transaction, gameId, seat) };
+      const current = await lockSeatAndPhase(transaction, gameId, user.id);
+      if (current.kind === 'failure') {
+        return current;
       }
+      const { seat, phase } = current;
       if (seat.locked || seat.power === null) {
         return { kind: 'failure', failure: LOCKED };
       }
@@ -311,11 +311,11 @@ async function changeReadiness(
   ) => Promise<Failure | null>,
 ) {
   const outcome = await withTransaction(async (transaction): Promise<ReadinessOutcome> => {
-    const seat = await transaction.players.findByUserInGame({ gameId, userId });
-    const phase = seat ? await transaction.phases.lockCurrent(gameId) : null;
-    if (!seat || !phase) {
-      return { kind: 'failure', failure: await missingPhase(transaction, gameId, seat) };
+    const current = await lockSeatAndPhase(transaction, gameId, userId);
+    if (current.kind === 'failure') {
+      return current;
     }
+    const { seat, phase } = current;
     const before = await currentSummary(transaction, phase);
     const failure = await change(transaction, { seat, summary: before });
     if (failure) {
@@ -383,18 +383,34 @@ async function currentSummary(
   );
 }
 
-// A request that waited on the lock while the worker resolved the phase finds no open phase, since
-// its successor was inserted after the locking statement began. A fresh read sees the successor;
-// the request was meant for the old phase, so it is refused rather than applied to the new one.
-async function missingPhase(
+/**
+ * The caller's seat and the game's open phase, with the phase locked. Membership is checked before
+ * taking the lock, so outsiders can't hold up a game; the seat is read again under the lock, so a
+ * seat the worker locked in a resolution that just committed is seen as locked.
+ */
+async function lockSeatAndPhase(
   transaction: TransactionDb,
   gameId: string,
-  seat: PlayerSeat | null,
-): Promise<Failure> {
-  if (!seat) {
-    return NOT_FOUND;
+  userId: string,
+): Promise<
+  { kind: 'locked'; seat: PlayerSeat; phase: Phase } | { kind: 'failure'; failure: Failure }
+> {
+  if (!(await transaction.players.findByUserInGame({ gameId, userId }))) {
+    return { kind: 'failure', failure: NOT_FOUND };
   }
-  return (await transaction.phases.findCurrent(gameId)) ? PHASE_RESOLVED : NO_PHASE;
+  const phase = await transaction.phases.lockCurrent(gameId);
+  if (!phase) {
+    // A request that waited on the lock while the worker resolved the phase finds no open phase,
+    // since the successor was inserted after the locking statement began. A fresh read sees it;
+    // the request was meant for the old phase, so it is refused rather than applied to the new one.
+    const resolvedMeanwhile = await transaction.phases.findCurrent(gameId);
+    return { kind: 'failure', failure: resolvedMeanwhile ? PHASE_RESOLVED : NO_PHASE };
+  }
+  const seat = await transaction.players.findByUserInGame({ gameId, userId });
+  if (!seat) {
+    return { kind: 'failure', failure: NOT_FOUND };
+  }
+  return { kind: 'locked', seat, phase };
 }
 
 function toOrderBody(saved: SavedOrder): OrderBody {
