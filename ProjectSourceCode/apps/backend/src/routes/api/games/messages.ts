@@ -79,6 +79,14 @@ messagesRouter.post(
       fromPlayerId: player.id,
       text,
     });
+    if (!message) {
+      return res.status(403).json({
+        type: 'about:blank',
+        title: 'Forbidden',
+        status: 403,
+        detail: 'User is not a part of this game.',
+      });
+    }
 
     const saved = toMessage({ ...message, fromUsername: user.username, fromPower: player.power });
     broadcastPublicMessage(saved);
@@ -223,6 +231,23 @@ messagesRouter.post(
       toPlayerId: participant.id,
       text,
     });
+    if (!message) {
+      // A seat left or the game was cancelled after the checks above; say which.
+      const stillSeated = await db.players.findInGame({ gameId, playerId: player.id });
+      return stillSeated
+        ? res.status(404).json({
+            type: 'about:blank',
+            title: 'Not Found',
+            status: 404,
+            detail: 'Player not found in this game.',
+          })
+        : res.status(403).json({
+            type: 'about:blank',
+            title: 'Forbidden',
+            status: 403,
+            detail: 'User is not a part of this game.',
+          });
+    }
 
     const saved = toMessage({ ...message, fromUsername: user.username, fromPower: player.power });
     sendPrivateMessage(saved);

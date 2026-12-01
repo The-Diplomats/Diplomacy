@@ -6,8 +6,9 @@ paths:
         - Games
       summary: List games in the lobby
       description:
-        One page of games, newest first. `mine` lists games the user holds a seat in, in any status; `open` lists
-        public games still forming. Pass the previous page's `nextCursor` as `cursor` for the next page.
+        One page of games, newest first. `mine` lists games the user holds a seat in; `open` lists public games still
+        forming that the user hasn't joined. `state` narrows either list. Pass the previous page's `nextCursor` as
+        `cursor` for the next page.
       parameters:
         - name: scope
           in: query
@@ -18,6 +19,16 @@ paths:
               - mine
               - open
             default: mine
+        - name: state
+          in: query
+          required: false
+          description: '`ongoing` lists forming and active games; `ended` lists finished and abandoned ones.'
+          schema:
+            type: string
+            enum:
+              - ongoing
+              - ended
+            default: ongoing
         - $ref: ../components/parameters/common.yaml#/Limit
         - $ref: ../components/parameters/common.yaml#/Cursor
       responses:
@@ -109,6 +120,43 @@ paths:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
+    delete:
+      operationId: deleteGame
+      tags:
+        - Games
+      summary: Creator cancels a game still forming
+      description: Deletes the game with its seats and chat. Once the game has started it can't be cancelled.
+      parameters:
+        - $ref: ../components/parameters/common.yaml#/GameId
+      responses:
+        '204':
+          description: Game cancelled
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '403':
+          description: Not the game's creator
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '409':
+          description: The game has already started
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
 
   /games/{gameId}/players:
     get:
@@ -194,6 +242,47 @@ paths:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '409':
           description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
+
+  /games/{gameId}/leave:
+    post:
+      operationId: postGameLeave
+      tags:
+        - Games
+      summary: Give up your seat in a game still forming
+      description:
+        Removes the player's seat, the chat messages they sent and the DMs sent to them. The creator can't leave;
+        they cancel the game instead.
+      parameters:
+        - $ref: ../components/parameters/common.yaml#/GameId
+      responses:
+        '204':
+          description: Seat given up
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '403':
+          description: Not in the game, or the player created it
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '409':
+          description: The game has already started
           content:
             application/json:
               schema:

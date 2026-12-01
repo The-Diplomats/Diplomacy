@@ -29,6 +29,26 @@ export function broadcastReadiness(
   io?.to(gameRoom(counts.gameId)).emit(event, counts);
 }
 
+/**
+ * Takes a player who gave up their seat out of the game's rooms, so its chat stops reaching them.
+ * With the Redis adapter this lands one Redis round trip later, on every server.
+ */
+export function removeFromGameRooms(gameId: string, playerId: string): void {
+  io?.in(playerRoom(gameId, playerId)).socketsLeave([
+    gameRoom(gameId),
+    playerRoom(gameId, playerId),
+  ]);
+}
+
+/** Tells everyone in a cancelled game, then empties its rooms. */
+export function announceCancelled(gameId: string, playerIds: readonly string[]): void {
+  io?.to(gameRoom(gameId)).emit('game:cancelled', { gameId });
+  io?.in(gameRoom(gameId)).socketsLeave([
+    gameRoom(gameId),
+    ...playerIds.map((playerId) => playerRoom(gameId, playerId)),
+  ]);
+}
+
 export function disconnectSession(sessionId: string): void {
   io?.in(sessionRoom(sessionId)).disconnectSockets(true);
 }
