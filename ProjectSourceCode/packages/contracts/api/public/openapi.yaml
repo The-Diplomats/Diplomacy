@@ -66,6 +66,8 @@ paths:
 
   /games:
     $ref: './paths/games.yaml#/paths/~1games'
+  /games/join:
+    $ref: './paths/games.yaml#/paths/~1games~1join'
   /games/{gameId}:
     $ref: './paths/games.yaml#/paths/~1games~1{gameId}'
   /games/{gameId}/join:

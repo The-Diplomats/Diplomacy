@@ -38,6 +38,11 @@ Game:
       type: string
     private:
       type: boolean
+    currentPhase:
+      description: The phase in progress; null while the game is forming and once it has ended.
+      oneOf:
+        - $ref: ./phases.yaml#/PhaseSummary
+        - type: 'null'
   required:
     - id
     - name
@@ -47,6 +52,7 @@ Game:
     - maxPlayers
     - createdAt
     - private
+    - currentPhase
 
 GameList:
   type: object
@@ -135,6 +141,18 @@ JoinGameRequest:
     inviteCode:
       type: string
       description: Optional for open games; required for invite-only games
+
+JoinByCodeRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    inviteCode:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: Case and spaces are ignored.
+  required:
+    - inviteCode
 
 DrawVoteStatus:
   type: object

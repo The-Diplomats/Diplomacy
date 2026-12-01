@@ -85,6 +85,56 @@ paths:
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
 
+  /games/join:
+    post:
+      operationId: postGameJoinByCode
+      tags:
+        - Games
+      summary: Join a game by its invite code
+      description:
+        Takes a seat in the private game the code belongs to. A player already seated in that game gets its details
+        back unchanged, so opening the same invite link twice is harmless. The seventh player to join starts the game.
+        Failed attempts are limited per user (10 per 15 minutes); successful joins don't count.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/games.yaml#/JoinByCodeRequest
+      responses:
+        '200':
+          description: The game the caller now holds a seat in
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/games.yaml#/GameDetail
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: No game has that invite code
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '409':
+          description: The game has started or is full
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
+
   /games/{gameId}:
     get:
       operationId: getGameById

@@ -8,5 +8,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['./src/**/*.test.{ts,tsx}'],
+    // Integration tests: real Postgres, scrypt sign-ups and a spec compile on each file's first
+    // request, several files at once on a 4-core CI runner. Vitest's 5 s default is sized for unit
+    // tests; this still catches a hung test.
+    testTimeout: 15_000,
   },
 });

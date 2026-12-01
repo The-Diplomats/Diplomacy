@@ -40,6 +40,14 @@ export function removeFromGameRooms(gameId: string, playerId: string): void {
   ]);
 }
 
+export function announcePlayersChanged(gameId: string): void {
+  io?.to(gameRoom(gameId)).emit('players:changed', { gameId });
+}
+
+export function announceStarted(gameId: string): void {
+  io?.to(gameRoom(gameId)).emit('game:started', { gameId });
+}
+
 /** Tells everyone in a cancelled game, then empties its rooms. */
 export function announceCancelled(gameId: string, playerIds: readonly string[]): void {
   io?.to(gameRoom(gameId)).emit('game:cancelled', { gameId });

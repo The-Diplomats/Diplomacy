@@ -40,6 +40,9 @@ export interface GameRepository {
    */
   lockById(id: string): Promise<Game | null>;
 
+  /** Like `lockById`, for the game that has this invite code. */
+  lockByInviteCode(inviteCode: string): Promise<Game | null>;
+
   markActive(id: string, startedAt: Date): Promise<void>;
 
   /** Deletes the game; its seats, phases and chat go with it. */
@@ -109,6 +112,15 @@ export function createGameRepository(db: DbExecutor): GameRepository {
 
     async lockById(id) {
       const [row] = await db.select().from(games).where(eq(games.id, id)).for('update');
+      return row ?? null;
+    },
+
+    async lockByInviteCode(inviteCode) {
+      const [row] = await db
+        .select()
+        .from(games)
+        .where(eq(games.inviteCode, inviteCode))
+        .for('update');
       return row ?? null;
     },
 

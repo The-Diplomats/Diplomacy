@@ -1,5 +1,5 @@
 import { type DbExecutor, type PhaseInsert, type PhaseRow, phases } from '@diplomacy/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 export type Phase = PhaseRow;
 
@@ -10,6 +10,9 @@ export interface PhaseRepository {
 
   /** The game's unresolved phase, if any. */
   findCurrent(gameId: string): Promise<Phase | null>;
+
+  /** The unresolved phase of each of the given games that has one, keyed by game. */
+  findCurrentForGames(gameIds: readonly string[]): Promise<Map<string, Phase>>;
 
   /**
    * The game's unresolved phase, locked until the transaction ends, so a game's order and
@@ -37,6 +40,17 @@ export function createPhaseRepository(db: DbExecutor): PhaseRepository {
           and(eq(phase.gameId, gameId), isNull(phase.resolvedAt)),
       });
       return row ?? null;
+    },
+
+    async findCurrentForGames(gameIds) {
+      if (gameIds.length === 0) {
+        return new Map();
+      }
+      const rows = await db
+        .select()
+        .from(phases)
+        .where(and(inArray(phases.gameId, [...gameIds]), isNull(phases.resolvedAt)));
+      return new Map(rows.map((phase) => [phase.gameId, phase]));
     },
 
     async lockCurrent(gameId) {

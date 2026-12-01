@@ -40,6 +40,17 @@ export interface GameCancelled {
   gameId: string;
 }
 
+// A forming game's roster changed: someone joined or left. Clients refetch the game.
+export interface PlayersChanged {
+  gameId: string;
+}
+
+// The game left forming: the creator started it or the seventh player joined. Clients refetch the
+// game and its first phase.
+export interface GameStarted {
+  gameId: string;
+}
+
 export interface ClientToServerEvents {
   'health:ping': () => void;
   'game:join': (payload: { gameId: string }, ack: (result: { ok: boolean }) => void) => void;
@@ -56,4 +67,6 @@ export interface ServerToClientEvents {
   'cd:changed': (payload: CivilDisorderChanged) => void;
   'game:ended': (payload: GameEnded) => void;
   'game:cancelled': (payload: GameCancelled) => void;
+  'players:changed': (payload: PlayersChanged) => void;
+  'game:started': (payload: GameStarted) => void;
 }
