@@ -23,7 +23,9 @@ export function toGame(
     private: game.isPrivate,
     // Only seated players may share a private game's code.
     ...(isMember && game.inviteCode ? { inviteCode: game.inviteCode } : {}),
-    currentPhase: currentPhase ? toPhaseSummary(currentPhase) : null,
+    // The phase is read apart from the game row, so a start committing in between could pair a
+    // forming row with the new phase; a forming game never shows one.
+    currentPhase: game.status !== 'forming' && currentPhase ? toPhaseSummary(currentPhase) : null,
   };
 }
 

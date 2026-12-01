@@ -85,17 +85,17 @@ describe('message:dm', () => {
     await join(noahSocket, gameId);
     await join(srishaSocket, gameId);
 
-    const bobGets = nextDm(bobSocket);
-    const noahGets = nextDm(noahSocket);
-    const srishaGets = nextDm(srishaSocket);
+    const bobGot = collectDms(bobSocket);
+    const noahGot = collectDms(noahSocket);
+    const srishaGot = collectDms(srishaSocket);
 
     await postDm(bob.cookie, gameId, noahPlayerId, 'to Noah only');
     await postDm(bob.cookie, gameId, srishaPlayerId, 'to Srisha only');
+    await Promise.all([bobSocket, noahSocket, srishaSocket].map(roundTrip));
 
-    expect(await noahGets).toMatchObject({ text: 'to Noah only', toPlayerId: noahPlayerId });
-    expect(await bobGets).toMatchObject({ text: 'to Noah only' });
-
-    expect(await srishaGets).toMatchObject({ text: 'to Srisha only', toPlayerId: srishaPlayerId });
+    expect(bobGot.map((message) => message.text)).toEqual(['to Noah only', 'to Srisha only']);
+    expect(noahGot).toMatchObject([{ text: 'to Noah only', toPlayerId: noahPlayerId }]);
+    expect(srishaGot).toMatchObject([{ text: 'to Srisha only', toPlayerId: srishaPlayerId }]);
   });
 
   test('a socket that joined with an uppercase game id still gets messages', async () => {
@@ -124,6 +124,13 @@ function nextMessage(socket: ClientSocket): Promise<Message> {
 
 function nextDm(socket: ClientSocket): Promise<Message> {
   return new Promise((resolve) => socket.once('message:dm', resolve));
+}
+
+// Every DM the socket receives from now on, so a test can check nothing extra arrived.
+function collectDms(socket: ClientSocket): Message[] {
+  const received: Message[] = [];
+  socket.on('message:dm', (message) => received.push(message));
+  return received;
 }
 
 function postMessage(cookie: string, gameId: string, text: string): Promise<void> {
