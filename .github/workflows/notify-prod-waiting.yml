@@ -2,12 +2,15 @@ name: Notify Prod Waiting
 
 # GitHub fires deployment_status with state=waiting when a deployment enters the reviewer-approval
 # state. The prod deploy job and the prod smoke-test job both name the `prod` environment and
-# both create deployments, so each pending approval posts its own notification.
+# both create deployments, so each pending approval posts its own notification, titled by job.
+# GitHub can post more than one waiting status for the same deployment; only the first is posted.
 on:
   deployment_status:
 
 permissions:
   contents: read
+  deployments: read
+  actions: read
 
 jobs:
   notify:
@@ -21,6 +24,8 @@ jobs:
       - name: Post to Discord
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+          STATUS_ID: ${{ github.event.deployment_status.id }}
           DEPLOY_SHA: ${{ github.event.deployment.sha }}
           LOG_URL: ${{ github.event.deployment_status.log_url }}
           FALLBACK_URL: ${{ github.server_url }}/${{ github.repository }}/deployments
@@ -30,6 +35,20 @@ jobs:
           if [ -z "$WEBHOOK" ]; then
             echo "::warning::DISCORD_WEBHOOK_PROMOTIONS not set, skipping."
             exit 0
+          fi
+          # Skip only on a clean answer naming an earlier waiting status; any API failure still posts,
+          # since a duplicate beats no message. gh prints an error body to stdout, hence the checks.
+          if first_waiting=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses?per_page=100" \
+              --jq '[.[] | select(.state == "waiting") | .id] | min' 2>/dev/null) \
+            && [[ "$first_waiting" =~ ^[0-9]+$ ]] && [ "$first_waiting" != "$STATUS_ID" ]; then
+            echo "Already notified for deployment $DEPLOYMENT_ID; skipping."
+            exit 0
+          fi
+          # The status links to the job waiting for approval: the deploy or the smoke tests after it.
+          job_name=""
+          if [[ "$LOG_URL" =~ /job/([0-9]+)$ ]]; then
+            job_name=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/${BASH_REMATCH[1]}" --jq .name 2>/dev/null) \
+              || job_name=""
           fi
           # gh api avoids the ref-mismatch trap of a repo checkout, since any release before this
           # file landed on main would not carry the workflow's own scripts.
@@ -43,13 +62,23 @@ jobs:
           fi
           version="${tag#diplomacy-v}"
           target_url="${LOG_URL:-$FALLBACK_URL}"
-          title="prod ⏸ v${version:-?} waiting for approval"
+          approver="Any teammate on the-diplomats can approve (not the one who triggered the run)."
+          if [[ "$job_name" == *E2E* ]]; then
+            title="prod ⏸ v${version:-?} E2E smoke tests waiting for approval"
+            description="The deploy is done. Approve to run the smoke tests against prod. $approver"
+          elif [[ "$job_name" == *Deploy* ]]; then
+            title="prod ⏸ v${version:-?} deploy waiting for approval"
+            description="Approve the pending job in the run to deploy. $approver"
+          else
+            title="prod ⏸ v${version:-?} waiting for approval"
+            description="Approve the pending job in the run to continue. $approver"
+          fi
           footer="Commit ${DEPLOY_SHA:0:7}"
           jq -n \
             --argjson color 15844367 \
             --arg title "$title" \
             --arg url "$target_url" \
-            --arg description "Approve the pending job in the run to continue. Any teammate on the-diplomats can approve (not the one who triggered the run)." \
+            --arg description "$description" \
             --arg footer "$footer" \
             '{embeds: [{color: $color, title: $title, url: $url,
               description: $description,
