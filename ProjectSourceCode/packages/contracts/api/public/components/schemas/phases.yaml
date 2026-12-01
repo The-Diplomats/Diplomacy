@@ -286,6 +286,31 @@ Phase:
     - boardState
     - readiness
 
+PhaseSummary:
+  type: object
+  additionalProperties: false
+  description: Where a game is on its clock, without the board.
+  properties:
+    id:
+      type: string
+      format: uuid
+    year:
+      type: integer
+      minimum: 1901
+    season:
+      $ref: '#/Season'
+    phaseType:
+      $ref: '#/PhaseType'
+    deadlineAt:
+      type: string
+      format: date-time
+  required:
+    - id
+    - year
+    - season
+    - phaseType
+    - deadlineAt
+
 OrderResult:
   type: string
   enum:

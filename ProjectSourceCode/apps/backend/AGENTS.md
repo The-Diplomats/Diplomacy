@@ -93,7 +93,8 @@ gamesRouter.get('/', (_req: Request, res: Response<GamesList>) => {
   register-verify 10/15min, register-resend 3/min, password-reset 3/hr, password-reset-verify 10/15min.
 - **Login has its own IP limit** via `src/middleware/login-rate-limit.ts` (credential-stuffing defense).
 - **Game routes are limited per signed-in user** via `src/middleware/game-rate-limits.ts`: 300 req/min on every `/games`
-  route (mounted before the OpenAPI validator) and 30 chat messages/min per player per game.
+  route (mounted before the OpenAPI validator), 30 chat messages/min per player per game, and 10 failed invite-code
+  joins per 15 minutes per user (successful joins don't count).
 - **Every store is an in-process `MemoryStore`**, so the backend runs one replica. Every limited route still declares
   429 in the contract. Route-level limiters (chat) answer after the OpenAPI validator, whose response check runs outside
   prod, so a missing 429 there becomes a 500.
@@ -156,6 +157,11 @@ Unknown hosts return 404 at the first middleware. `require-admin.ts` gates admin
 - **Unique data per test** via `makeTestCredentials()` — call it twice for tests needing two users, reuse specific
   fields for duplicate-detection tests.
 - **Rate limits** reset per-test via `resetAuthRateLimits()` in `beforeEach`.
+- **Shared harnesses, not copied setup.** Game route tests take signed-in players and games from `createGameTestKit()`
+  (`src/test/games.ts`). Socket tests start a real HTTP + Socket.IO server with `createSocketHarness()`
+  (`src/test/socket-harness.ts`), one test file per event family (`sockets/*-events.test.ts`).
+- **Split files by concern as they grow.** One router per sub-resource under `routes/api/games/` (`games.ts` reads and
+  creates, `lifecycle.ts` joins, starts, leaves and cancels), with response builders shared from `game-body.ts`.
 - **Real emails are captured** via `setEmails({ auth: createAuthEmails(capturingSender, ...) })` in `src/test/db.ts`.
   Assertions on email body / verify URL use the captured payload array.
 - **Rows accumulate across runs locally.** CI uses ephemeral Postgres, so accumulation is irrelevant there.

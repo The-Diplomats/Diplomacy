@@ -25,14 +25,29 @@ export const chatRateLimit = createUserRateLimit({
   detail: 'You are sending messages too fast. Wait a moment and try again.',
 });
 
+/**
+ * Joining by invite code, per user. Only failed attempts count, so guessing codes runs out quickly
+ * while a player with a real code is never held up.
+ */
+export const inviteCodeRateLimit = createUserRateLimit({
+  limit: 10,
+  windowMs: 15 * MINUTE,
+  countFailuresOnly: true,
+  key: (userId) => userId,
+  detail: "Too many invite codes that didn't match. Wait a few minutes and try again.",
+});
+
 function createUserRateLimit(options: {
   limit: number;
+  windowMs?: number;
+  countFailuresOnly?: boolean;
   key: (userId: string, req: Request) => string;
   detail: string;
 }): RequestHandler {
   return rateLimit({
-    windowMs: MINUTE,
+    windowMs: options.windowMs ?? MINUTE,
     limit: options.limit,
+    skipSuccessfulRequests: options.countFailuresOnly ?? false,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skip: (req) => !req.session.user,
