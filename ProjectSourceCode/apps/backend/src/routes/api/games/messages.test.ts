@@ -359,3 +359,38 @@ describe('DM threads', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('chat rate limit', () => {
+  test('allows 30 messages a minute per player per game, public and DMs together', async () => {
+    const gameId = await createTestGame();
+    const otherGameId = await createTestGame();
+    const alice = await signedInUser();
+    const bob = await signedInUser();
+    await seatPlayer(gameId, alice.userId);
+    await seatPlayer(otherGameId, alice.userId);
+    const bobId = await seatPlayer(gameId, bob.userId);
+
+    for (let sent = 0; sent < 30; sent += 1) {
+      const res =
+        sent % 2 === 0
+          ? await alice.client.post(`/games/${gameId}/messages`, { text: `public ${sent}` })
+          : await alice.client.post(`/games/${gameId}/messages/dm/${bobId}`, {
+              text: `dm ${sent}`,
+            });
+      expect(res.status).toBe(201);
+    }
+    // The API accepts a UUID in either case; another spelling must not reset the count.
+    const limited = await alice.client.post(`/games/${gameId.toUpperCase()}/messages`, {
+      text: 'one more',
+    });
+    const otherGame = await alice.client.post(`/games/${otherGameId}/messages`, { text: 'hi' });
+    const otherPlayer = await bob.client.post(`/games/${gameId}/messages`, { text: 'hi' });
+
+    expect(limited.status).toBe(429);
+    expect(limited.body).toMatchObject({ status: 429, title: 'Too Many Requests' });
+    expect(limited.headers['retry-after']).toMatch(/^\d+$/);
+    expect(limited.headers.ratelimit).toBeDefined();
+    expect(otherGame.status).toBe(201);
+    expect(otherPlayer.status).toBe(201);
+  });
+});

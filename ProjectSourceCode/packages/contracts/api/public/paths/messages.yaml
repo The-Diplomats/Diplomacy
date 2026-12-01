@@ -36,6 +36,8 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
     post:
       operationId: postGameMessage
       tags: [Messages]
@@ -121,6 +123,8 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
     post:
       operationId: postGameDmMessage
       tags: [Messages]

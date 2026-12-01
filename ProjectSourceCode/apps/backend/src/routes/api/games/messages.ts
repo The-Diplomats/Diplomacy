@@ -12,6 +12,7 @@ import {
 import { maskProfanity } from '@diplomacy/contracts/chat-filter';
 import { type Request, type Response, Router } from 'express';
 
+import { chatRateLimit } from '../../../middleware/game-rate-limits.js';
 import type { MessageWithSender } from '../../../repositories/messages.js';
 import { db } from '../../../services/db.js';
 import { broadcastPublicMessage, sendPrivateMessage } from '../../../services/realtime.js';
@@ -33,6 +34,7 @@ export const messagesRouter = Router();
 
 messagesRouter.post(
   '/:gameId/messages',
+  chatRateLimit,
   async (
     req: Request<PostGameMessagePathParams, Message | ProblemDetails, SendMessageRequest>,
     res: Response<Message | ProblemDetails>,
@@ -167,6 +169,7 @@ messagesRouter.get(
 
 messagesRouter.post(
   '/:gameId/messages/dm/:participantId',
+  chatRateLimit,
   async (
     req: Request<PostGameDmMessagePathParams, Message | ProblemDetails, SendMessageRequest>,
     res: Response<Message | ProblemDetails>,
