@@ -1,5 +1,6 @@
 import { type RequestHandler, Router } from 'express';
 
+import { gameRateLimit } from '../../middleware/game-rate-limits.js';
 import { surfaceOnly } from '../../middleware/surface-only.js';
 import { authRouter } from './auth/index.js';
 import { gamesRouter } from './games/games.js';
@@ -11,6 +12,7 @@ import { healthRouter } from './health.js';
 export function createApiSurface(validator: RequestHandler[]): Router {
   const api = Router();
   api.use(surfaceOnly('api'));
+  api.use('/games', gameRateLimit);
   api.use(...validator);
   api.use('/', healthRouter);
   api.use('/auth', authRouter);

@@ -32,6 +32,8 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
 
   /games/{gameId}/phases/current/orders:
     get:
@@ -68,6 +70,8 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
     put:
       operationId: putCurrentOrders
       tags:
@@ -160,6 +164,8 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
 
   /games/{gameId}/phases/current/ready:
     post:

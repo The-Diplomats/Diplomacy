@@ -92,10 +92,13 @@ gamesRouter.get('/', (_req: Request, res: Response<GamesList>) => {
 - **Per-route IP limits on auth endpoints** via `src/middleware/auth-rate-limits.ts`. Current caps: register 5/hr,
   register-verify 10/15min, register-resend 3/min, password-reset 3/hr, password-reset-verify 10/15min.
 - **Login has its own IP limit** via `src/middleware/login-rate-limit.ts` (credential-stuffing defense).
-- **Local uses `MemoryStore`**, cloud uses `rate-limit-redis` on Upstash. Both wired behind the same
-  `createXxxRateLimit()` factory.
-- **Test seam: `resetAuthRateLimits()`** clears in-memory state between tests. Call in `beforeEach` for test files that
-  hit auth endpoints.
+- **Game routes are limited per signed-in user** via `src/middleware/game-rate-limits.ts`: 300 req/min on every `/games`
+  route (mounted before the OpenAPI validator) and 30 chat messages/min per player per game.
+- **Every store is an in-process `MemoryStore`**, so the backend runs one replica. Every limited route still declares
+  429 in the contract. Route-level limiters (chat) answer after the OpenAPI validator, whose response check runs outside
+  prod, so a missing 429 there becomes a 500.
+- **Test seam: `resetAuthRateLimits()`** clears the auth limiters between tests. Call it in `beforeEach` for test files
+  that hit auth endpoints. Game limits are per user, and tests create fresh users, so they need no reset.
 
 ## Host routing (surfaces)
 

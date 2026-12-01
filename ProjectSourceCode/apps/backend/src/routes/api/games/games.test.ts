@@ -301,3 +301,21 @@ describe('GET /games', () => {
     expect((await stranger.get(`/games?scope=open&cursor=${impossibleOffset}`)).status).toBe(400);
   });
 });
+
+describe('game rate limit', () => {
+  test('allows 300 game requests a minute per user, counted before validation', async () => {
+    const { client } = await signedInUser();
+    const other = await signedInUser();
+
+    for (let sent = 0; sent < 300; sent += 1) {
+      expect((await client.get('/games?scope=mine')).status).toBe(200);
+    }
+    const limited = await client.post('/games', { notAField: true });
+
+    expect(limited.status).toBe(429);
+    expect(limited.body).toMatchObject({ status: 429, title: 'Too Many Requests' });
+    expect(limited.headers['retry-after']).toMatch(/^\d+$/);
+    expect(limited.headers.ratelimit).toBeDefined();
+    expect((await other.client.get('/games?scope=mine')).status).toBe(200);
+  }, 20_000);
+});
