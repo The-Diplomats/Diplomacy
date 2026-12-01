@@ -1,4 +1,5 @@
 import { gameRoom, playerRoom } from '@diplomacy/contracts';
+import type { Socket } from 'socket.io';
 
 import { logger } from '../log.js';
 import { db } from '../services/db.js';
@@ -21,6 +22,7 @@ export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
         return;
       }
 
+      let joinedRooms: string[] = [];
       try {
         const user = (await reloadSession(session)) ? session.user : undefined;
         if (!user) {
@@ -34,21 +36,27 @@ export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
         }
         // The stored id, not the client's spelling: Postgres matches an uppercase UUID, but events
         // are sent to rooms built from the lowercase id it returns.
-        const rooms = [gameRoom(player.gameId), playerRoom(player.gameId, player.id)];
-        await socket.join(rooms);
+        joinedRooms = [gameRoom(player.gameId), playerRoom(player.gameId, player.id)];
+        await socket.join(joinedRooms);
         // A leave that committed after the read above may have cleared the rooms before this join.
         if (!(await db.players.findInGame({ gameId: player.gameId, playerId: player.id }))) {
-          for (const room of rooms) {
-            await socket.leave(room);
-          }
+          await leaveRooms(socket, joinedRooms);
           ack({ ok: false });
           return;
         }
         ack({ ok: true });
       } catch (err) {
         logger.error({ err, gameId }, 'game:join failed');
+        // Only a joined socket that was acked ok may stay in the rooms.
+        await leaveRooms(socket, joinedRooms);
         ack({ ok: false });
       }
     });
   });
+}
+
+async function leaveRooms(socket: Pick<Socket, 'leave'>, rooms: readonly string[]): Promise<void> {
+  for (const room of rooms) {
+    await socket.leave(room);
+  }
 }
