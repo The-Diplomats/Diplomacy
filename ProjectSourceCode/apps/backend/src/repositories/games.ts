@@ -1,5 +1,5 @@
 import { type DbExecutor, type GameRow, games, players } from '@diplomacy/db';
-import { and, count, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, notExists, type SQL, sql } from 'drizzle-orm';
 
 export type Game = GameRow;
 export type GameStatus = Game['status'];
@@ -34,16 +34,30 @@ export interface GameRepository {
 
   findById(id: string): Promise<Game | null>;
 
-  /** Reads the game and locks its row until the transaction ends, serializing joins and starts. */
+  /**
+   * Reads the game and locks its row until the transaction ends, serializing joins, starts, leaves
+   * and cancels.
+   */
   lockById(id: string): Promise<Game | null>;
 
   markActive(id: string, startedAt: Date): Promise<void>;
 
-  /** Public games still forming, newest first. */
-  listOpen(page: GamePage): Promise<ListedGame[]>;
+  /** Deletes the game; its seats, phases and chat go with it. */
+  delete(id: string): Promise<void>;
 
-  /** Games the user holds a seat in, any status, newest first. */
-  listForUser(userId: string, page: GamePage): Promise<ListedGame[]>;
+  /** Public games still forming that the viewer has no seat in, newest first. */
+  listOpen(
+    viewerId: string,
+    statuses: readonly GameStatus[],
+    page: GamePage,
+  ): Promise<ListedGame[]>;
+
+  /** Games the user holds a seat in, newest first. */
+  listForUser(
+    userId: string,
+    statuses: readonly GameStatus[],
+    page: GamePage,
+  ): Promise<ListedGame[]>;
 
   /** Seats taken per game, for the given games. */
   countPlayers(gameIds: readonly string[]): Promise<Map<string, number>>;
@@ -102,22 +116,40 @@ export function createGameRepository(db: DbExecutor): GameRepository {
       await db.update(games).set({ status: 'active', startedAt }).where(eq(games.id, id));
     },
 
-    async listOpen({ limit, after }) {
+    async delete(id) {
+      await db.delete(games).where(eq(games.id, id));
+    },
+
+    async listOpen(viewerId, statuses, { limit, after }) {
+      const seated = db
+        .select({ id: players.id })
+        .from(players)
+        .where(and(eq(players.gameId, games.id), eq(players.userId, viewerId)));
       const rows = await db
         .select({ game: games, createdAtText: CREATED_AT_TEXT })
         .from(games)
-        .where(and(eq(games.status, 'forming'), eq(games.isPrivate, false), olderThan(after)))
+        .where(
+          and(
+            eq(games.status, 'forming'),
+            eq(games.isPrivate, false),
+            inArray(games.status, [...statuses]),
+            notExists(seated),
+            olderThan(after),
+          ),
+        )
         .orderBy(...NEWEST_FIRST)
         .limit(limit);
       return rows.map(toListedGame);
     },
 
-    async listForUser(userId, { limit, after }) {
+    async listForUser(userId, statuses, { limit, after }) {
       const rows = await db
         .select({ game: games, createdAtText: CREATED_AT_TEXT })
         .from(games)
         .innerJoin(players, eq(players.gameId, games.id))
-        .where(and(eq(players.userId, userId), olderThan(after)))
+        .where(
+          and(eq(players.userId, userId), inArray(games.status, [...statuses]), olderThan(after)),
+        )
         .orderBy(...NEWEST_FIRST)
         .limit(limit);
       return rows.map(toListedGame);

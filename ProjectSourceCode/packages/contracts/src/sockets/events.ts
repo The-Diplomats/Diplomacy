@@ -35,6 +35,11 @@ export interface GameEnded {
   winnerPower: Power | null;
 }
 
+// The creator cancelled a game still forming; the game no longer exists.
+export interface GameCancelled {
+  gameId: string;
+}
+
 export interface ClientToServerEvents {
   'health:ping': () => void;
   'game:join': (payload: { gameId: string }, ack: (result: { ok: boolean }) => void) => void;
@@ -50,4 +55,5 @@ export interface ServerToClientEvents {
   'phase:resolved': (payload: PhaseResolved) => void;
   'cd:changed': (payload: CivilDisorderChanged) => void;
   'game:ended': (payload: GameEnded) => void;
+  'game:cancelled': (payload: GameCancelled) => void;
 }

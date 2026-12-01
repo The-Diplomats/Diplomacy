@@ -14,6 +14,9 @@ export interface PlayerRepository {
     power?: Power;
   }): Promise<PlayerSeat | null>;
 
+  /** Removes a seat, with the chat messages it sent and received. */
+  removeSeat(playerId: string): Promise<void>;
+
   /** Gives a seated player their power when the game starts. */
   assignPower(playerId: string, power: Power): Promise<void>;
 
@@ -43,6 +46,10 @@ export function createPlayerRepository(db: DbExecutor): PlayerRepository {
         .returning();
 
       return row ?? null;
+    },
+
+    async removeSeat(playerId) {
+      await db.delete(players).where(eq(players.id, playerId));
     },
 
     async assignPower(playerId, power) {

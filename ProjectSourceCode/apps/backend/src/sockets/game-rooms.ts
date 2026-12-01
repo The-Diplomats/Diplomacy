@@ -34,7 +34,16 @@ export function registerGameRoomHandlers(io: DiplomacySocketServer): void {
         }
         // The stored id, not the client's spelling: Postgres matches an uppercase UUID, but events
         // are sent to rooms built from the lowercase id it returns.
-        await socket.join([gameRoom(player.gameId), playerRoom(player.gameId, player.id)]);
+        const rooms = [gameRoom(player.gameId), playerRoom(player.gameId, player.id)];
+        await socket.join(rooms);
+        // A leave that committed after the read above may have cleared the rooms before this join.
+        if (!(await db.players.findInGame({ gameId: player.gameId, playerId: player.id }))) {
+          for (const room of rooms) {
+            await socket.leave(room);
+          }
+          ack({ ok: false });
+          return;
+        }
         ack({ ok: true });
       } catch (err) {
         logger.error({ err, gameId }, 'game:join failed');

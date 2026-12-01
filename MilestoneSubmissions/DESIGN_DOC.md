@@ -465,41 +465,47 @@ OpenAPI 3.1 contract-first. Spec lives at `packages/contracts/api/public/openapi
 
 Status legend: no tag = built; **(planned)** = reserved in spec but not implemented yet.
 
-| Group        | Method | Path                                    | Purpose                                                                                                      |
-| ------------ | ------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Auth         | POST   | `/auth/register`                        | Begin password registration: inserts unverified user row, issues `email_verify` code, 202 (enumeration-safe) |
-| Auth         | POST   | `/auth/register/verify`                 | Confirm the 6-digit code, mark `email_verified_at`, establish session                                        |
-| Auth         | POST   | `/auth/register/resend`                 | Reissue the `email_verify` code for an unverified identifier (202, enumeration-safe)                         |
-| Auth         | POST   | `/auth/password-reset`                  | Issue a `password_reset` code for a verified user with a password (202, enumeration-safe)                    |
-| Auth         | POST   | `/auth/password-reset/verify`           | Confirm code + set new password hash + establish session                                                     |
-| Auth         | POST   | `/auth/login`                           | Password login (identifier = email OR username)                                                              |
-| Auth         | POST   | `/auth/logout`                          | Clear session                                                                                                |
-| Auth         | GET    | `/auth/me`                              | Current user                                                                                                 |
-| Auth (OAuth) | GET    | `/auth/oauth/providers`                 | Providers configured on this server (`google`, `microsoft`)                                                  |
-| Auth (OAuth) | POST   | `/auth/oauth/{provider}/login`          | Returns OIDC auth URL; stores PKCE/state/nonce + `next` on the session                                       |
-| Auth (OAuth) | GET    | `/auth/oauth/{provider}/callback`       | Code exchange; signs in, links by verified email, or redirects to the username step (302 to the frontend)    |
-| Auth (OAuth) | GET    | `/auth/oauth/pending`                   | Pending new-account identity awaiting a username (404 when none)                                             |
-| Auth (OAuth) | POST   | `/auth/oauth/complete`                  | Choose a username, create the verified password-less account, establish session                              |
-| Games        | GET    | `/games`                                | Lobby: `scope=mine` (my games) or `scope=open` (public games forming), keyset-paginated                      |
-| Games        | POST   | `/games`                                | Create game                                                                                                  |
-| Games        | GET    | `/games/:id`                            | Get game detail                                                                                              |
-| Games        | POST   | `/games/:id/join`                       | Join (by code or open slot)                                                                                  |
-| Games        | POST   | `/games/:id/start`                      | Creator starts early with AI fill                                                                            |
-| Games        | POST   | `/games/:id/draw-vote`                  | Toggle draw vote                                                                                             |
-| Games        | DELETE | `/games/:id/draw-vote`                  | Remove draw vote                                                                                             |
-| Phases       | GET    | `/games/:id/phases/current`             | Current phase state                                                                                          |
-| Phases       | POST   | `/games/:id/phases/current/resolve-now` | Dev-only manual resolve                                                                                      |
-| Orders       | GET    | `/games/:id/phases/current/orders`      | List own orders                                                                                              |
-| Orders       | PUT    | `/games/:id/phases/current/orders`      | Submit/update orders                                                                                         |
-| Ready        | POST   | `/games/:id/phases/current/ready`       | Mark ready                                                                                                   |
-| Ready        | DELETE | `/games/:id/phases/current/ready`       | Un-ready                                                                                                     |
-| Ready        | POST   | `/games/:id/phases/current/skip-grace`  | Vote skip-grace                                                                                              |
-| Messages     | GET    | `/games/:id/messages`                   | List messages                                                                                                |
-| Messages     | POST   | `/games/:id/messages`                   | Send message                                                                                                 |
+| Group        | Method | Path                                     | Purpose                                                                                                                                             |
+| ------------ | ------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth         | POST   | `/auth/register`                         | Begin password registration: inserts unverified user row, issues `email_verify` code, 202 (enumeration-safe)                                        |
+| Auth         | POST   | `/auth/register/verify`                  | Confirm the 6-digit code, mark `email_verified_at`, establish session                                                                               |
+| Auth         | POST   | `/auth/register/resend`                  | Reissue the `email_verify` code for an unverified identifier (202, enumeration-safe)                                                                |
+| Auth         | POST   | `/auth/password-reset`                   | Issue a `password_reset` code for a verified user with a password (202, enumeration-safe)                                                           |
+| Auth         | POST   | `/auth/password-reset/verify`            | Confirm code + set new password hash + establish session                                                                                            |
+| Auth         | POST   | `/auth/login`                            | Password login (identifier = email OR username)                                                                                                     |
+| Auth         | POST   | `/auth/logout`                           | Clear session                                                                                                                                       |
+| Auth         | GET    | `/auth/me`                               | Current user                                                                                                                                        |
+| Auth (OAuth) | GET    | `/auth/oauth/providers`                  | Providers configured on this server (`google`, `microsoft`)                                                                                         |
+| Auth (OAuth) | POST   | `/auth/oauth/{provider}/login`           | Returns OIDC auth URL; stores PKCE/state/nonce + `next` on the session                                                                              |
+| Auth (OAuth) | GET    | `/auth/oauth/{provider}/callback`        | Code exchange; signs in, links by verified email, or redirects to the username step (302 to the frontend)                                           |
+| Auth (OAuth) | GET    | `/auth/oauth/pending`                    | Pending new-account identity awaiting a username (404 when none)                                                                                    |
+| Auth (OAuth) | POST   | `/auth/oauth/complete`                   | Choose a username, create the verified password-less account, establish session                                                                     |
+| Games        | GET    | `/games`                                 | Lobby: `scope=mine` (my games) or `scope=open` (public games forming that I haven't joined), `state=ongoing` (default) or `ended`, keyset-paginated |
+| Games        | POST   | `/games`                                 | Create game                                                                                                                                         |
+| Games        | GET    | `/games/:id`                             | Get game detail                                                                                                                                     |
+| Games        | DELETE | `/games/:id`                             | Creator cancels a forming game                                                                                                                      |
+| Games        | GET    | `/games/:id/players`                     | List the players seated in the game                                                                                                                 |
+| Games        | POST   | `/games/:id/join`                        | Join (by code or open slot)                                                                                                                         |
+| Games        | POST   | `/games/:id/leave`                       | Give up a seat in a forming game                                                                                                                    |
+| Games        | POST   | `/games/:id/start`                       | Creator starts early with AI fill                                                                                                                   |
+| Games        | POST   | `/games/:id/draw-vote`                   | Toggle draw vote                                                                                                                                    |
+| Games        | DELETE | `/games/:id/draw-vote`                   | Remove draw vote                                                                                                                                    |
+| Phases       | GET    | `/games/:id/phases/current`              | Current phase state                                                                                                                                 |
+| Phases       | POST   | `/games/:id/phases/current/resolve-now`  | Dev-only manual resolve                                                                                                                             |
+| Orders       | GET    | `/games/:id/phases/current/orders`       | List own orders                                                                                                                                     |
+| Orders       | GET    | `/games/:id/phases/current/legal-orders` | Legal orders for own units                                                                                                                          |
+| Orders       | PUT    | `/games/:id/phases/current/orders`       | Submit/update orders                                                                                                                                |
+| Ready        | POST   | `/games/:id/phases/current/ready`        | Mark ready                                                                                                                                          |
+| Ready        | DELETE | `/games/:id/phases/current/ready`        | Un-ready                                                                                                                                            |
+| Ready        | POST   | `/games/:id/phases/current/skip-grace`   | Vote skip-grace                                                                                                                                     |
+| Messages     | GET    | `/games/:id/messages`                    | List messages                                                                                                                                       |
+| Messages     | POST   | `/games/:id/messages`                    | Send message                                                                                                                                        |
+| Messages     | GET    | `/games/:id/messages/dm/:participantId`  | List DMs with one player                                                                                                                            |
+| Messages     | POST   | `/games/:id/messages/dm/:participantId`  | Send a DM                                                                                                                                           |
 
-Built: every Auth and Auth (OAuth) row, both Messages rows, and the Games rows except the draw-vote pair. The draw-vote, Phases, Orders and Ready rows are **(planned)**: designed here but not implemented yet.
+Built: every row except the draw-vote pair and `resolve-now`, which are **(planned)**: designed here but not implemented yet.
 
-**Game lifecycle rules:** the creator is seated on creation; a private game gets an 8-character invite code (no look-alike characters) and is 404 to non-members, so its existence isn't confirmed without the code. A non-member sees a public game, roster included, only while it is forming (to decide whether to join); once it starts it is 404 to them too, since there is no spectator mode. Start needs the creator and at least `7 - max_ai_powers` humans (3 by default); the seventh human to join starts the game automatically. Starting assigns powers uniformly at random, fills the remaining seats with AI, and writes the Spring 1901 movement phase, all in one transaction that holds a row lock on the game, so concurrent joins and starts serialize. The lobby lists page with an opaque keyset cursor carrying the last game's exact `created_at` and id, so each page reads a bounded index range no matter how many games exist, a deleted game can't break paging, and a cursor reveals nothing about games the caller can't see.
+**Game lifecycle rules:** the creator is seated on creation; a private game gets an 8-character invite code (no look-alike characters) and is 404 to non-members, so its existence isn't confirmed without the code. A non-member sees a public game, roster included, only while it is forming (to decide whether to join); once it starts it is 404 to them too, since there is no spectator mode. Start needs the creator and at least `7 - max_ai_powers` humans (3 by default); the seventh human to join starts the game automatically. While the game is forming, any player but the creator can leave, which deletes their seat with the chat they sent and the DMs sent to them, and the creator can cancel, which deletes the game and sends `game:cancelled` to its room. Once it starts, neither is possible. Starting assigns powers uniformly at random, fills the remaining seats with AI, and writes the Spring 1901 movement phase, all in one transaction that holds a row lock on the game, as joins, leaves and cancels do, so they all serialize. The lobby lists page with an opaque keyset cursor carrying the last game's exact `created_at` and id, so each page reads a bounded index range no matter how many games exist, a deleted game can't break paging, and a cursor reveals nothing about games the caller can't see.
 
 **OAuth transient state:** `state`, `nonce`, and the PKCE `code_verifier` persist on `req.session` between `/login` and `/callback` (openid-client canonical idiom). `connect-pg-simple` writes a pre-auth session row; `pruneSessionInterval` cleans the orphans.
 
@@ -516,6 +522,7 @@ Not covered by OpenAPI. Typed via hand-written TS in `packages/contracts/src/soc
 - `message:dm`, new private message, sent to the sender's and the recipient's player rooms
 - `cd:changed`, civil disorder status change; payload includes `player_id`, current `afk_counter`, and `locked` flag
 - `game:ended`, game concluded: `status` (`finished` / `abandoned`) and `winnerPower` (null for a draw or abandonment)
+- `game:cancelled`, the creator cancelled the forming game; the game no longer exists
 
 ---
 
@@ -524,6 +531,7 @@ Not covered by OpenAPI. Typed via hand-written TS in `packages/contracts/src/soc
 ```mermaid
 stateDiagram-v2
     [*] --> forming: create game
+    forming --> [*]: creator cancels (game deleted)
     forming --> active: 7 humans join
     forming --> active: creator starts with AI fill
     active --> finished: solo win (18 SCs)

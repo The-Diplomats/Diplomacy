@@ -1,5 +1,6 @@
 import type {
   CreateGameRequest,
+  DeleteGamePathParams,
   Game as GameBody,
   GameDetail,
   GameList,
@@ -7,6 +8,7 @@ import type {
   GetGamesQueryParams,
   JoinGameRequest,
   PostGameJoinPathParams,
+  PostGameLeavePathParams,
   PostGameStartPathParams,
   ProblemDetails,
 } from '@diplomacy/contracts';
@@ -16,17 +18,27 @@ import { decodeCursor, encodeCursor } from '../../../games/cursor.js';
 import { generateInviteCode, normalizeInviteCode } from '../../../games/invite-code.js';
 import { MAX_PLAYERS, minimumHumans, type StartedGame, startGame } from '../../../games/start.js';
 import { type Failure, problem } from '../../../http/problem.js';
-import type { Game } from '../../../repositories/games.js';
+import type { Game, GameStatus } from '../../../repositories/games.js';
+import { UNIQUE_VIOLATION, violatedConstraint } from '../../../repositories/postgres-errors.js';
 import { db, withTransaction } from '../../../services/db.js';
 import { openPhase } from '../../../services/phase-clock.js';
+import { announceCancelled, removeFromGameRooms } from '../../../services/realtime.js';
 import { toPlayer } from './players.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const INVITE_CODE_ATTEMPTS = 3;
 
+const STATE_STATUSES: Readonly<
+  Record<NonNullable<GetGamesQueryParams['state']>, readonly GameStatus[]>
+> = {
+  ongoing: ['forming', 'active'],
+  ended: ['finished', 'abandoned'],
+};
+
+type Outcome<Result> = { kind: 'failure'; failure: Failure } | ({ kind: 'ok' } & Result);
+
 // `started` is set when this request started the game, for opening its first phase's clock.
-type LifecycleOutcome =
-  { kind: 'failure'; failure: Failure } | { kind: 'ok'; started: StartedGame | null };
+type LifecycleOutcome = Outcome<{ started: StartedGame | null }>;
 
 export const gamesRouter = Router();
 
@@ -40,7 +52,7 @@ gamesRouter.get(
     if (!user) {
       return problem(res, 401, 'Not logged in.');
     }
-    const { scope = 'mine', cursor } = req.query;
+    const { scope = 'mine', state = 'ongoing', cursor } = req.query;
     const limit = Number(req.query.limit ?? DEFAULT_PAGE_SIZE) || DEFAULT_PAGE_SIZE;
     const after = cursor === undefined ? undefined : decodeCursor(cursor);
     if (after === null) {
@@ -49,8 +61,11 @@ gamesRouter.get(
 
     // One extra row tells us whether another page follows.
     const page = { limit: limit + 1, after };
+    const statuses = STATE_STATUSES[state];
     const rows =
-      scope === 'open' ? await db.games.listOpen(page) : await db.games.listForUser(user.id, page);
+      scope === 'open'
+        ? await db.games.listOpen(user.id, statuses, page)
+        : await db.games.listForUser(user.id, statuses, page);
     const listed = rows.slice(0, limit);
     const counts = await db.games.countPlayers(listed.map(({ game }) => game.id));
     const last = listed.at(-1);
@@ -98,7 +113,7 @@ gamesRouter.post(
         });
         return res.status(201).json(toGame(game, 1, true));
       } catch (error) {
-        if (!isUniqueViolation(error, 'games_invite_code_idx')) {
+        if (violatedConstraint(error, UNIQUE_VIOLATION) !== 'games_invite_code_idx') {
           throw error;
         }
       }
@@ -121,9 +136,7 @@ gamesRouter.get(
     const seat = game
       ? await db.players.findByUserInGame({ gameId: game.id, userId: user.id })
       : null;
-    // Non-members see only public games still forming, to decide whether to join. A private game
-    // stays invisible so its existence isn't confirmed; a started one has nothing to offer them.
-    if (!game || (!seat && (game.isPrivate || game.status !== 'forming'))) {
+    if (!game || !isVisible(game, seat !== null)) {
       return problem(res, 404, 'Game not found.');
     }
     return res.json(await gameDetail(game, user.id));
@@ -201,7 +214,7 @@ gamesRouter.post(
       const game = await transaction.games.lockById(gameId);
       const seats = game ? await transaction.players.findByGame(gameId) : [];
       const isMember = seats.some((seat) => seat.userId === user.id);
-      if (!game || (game.isPrivate && !isMember)) {
+      if (!game || !isVisible(game, isMember)) {
         return refuse(404, 'Game not found.');
       }
       if (game.createdByUserId !== user.id) {
@@ -231,6 +244,78 @@ gamesRouter.post(
   },
 );
 
+gamesRouter.delete(
+  '/:gameId',
+  async (req: Request<DeleteGamePathParams, ProblemDetails>, res: Response<ProblemDetails>) => {
+    const user = req.session.user;
+    if (!user) {
+      return problem(res, 401, 'Not logged in.');
+    }
+
+    const outcome = await withTransaction(
+      async (transaction): Promise<Outcome<{ gameId: string; playerIds: string[] }>> => {
+        const game = await transaction.games.lockById(req.params.gameId);
+        const seats = game ? await transaction.players.findByGame(game.id) : [];
+        const isMember = seats.some((seat) => seat.userId === user.id);
+        if (!game || !isVisible(game, isMember)) {
+          return refuse(404, 'Game not found.');
+        }
+        if (game.createdByUserId !== user.id) {
+          return refuse(403, 'Only the player who created the game can cancel it.');
+        }
+        if (game.status !== 'forming') {
+          return refuse(409, 'This game has already started.');
+        }
+        await transaction.games.delete(game.id);
+        return { kind: 'ok', gameId: game.id, playerIds: seats.map((seat) => seat.id) };
+      },
+    );
+    if (outcome.kind === 'failure') {
+      return problem(res, outcome.failure.status, outcome.failure.detail);
+    }
+    announceCancelled(outcome.gameId, outcome.playerIds);
+    return res.status(204).end();
+  },
+);
+
+gamesRouter.post(
+  '/:gameId/leave',
+  async (req: Request<PostGameLeavePathParams, ProblemDetails>, res: Response<ProblemDetails>) => {
+    const user = req.session.user;
+    if (!user) {
+      return problem(res, 401, 'Not logged in.');
+    }
+
+    const outcome = await withTransaction(
+      async (transaction): Promise<Outcome<{ gameId: string; playerId: string }>> => {
+        const game = await transaction.games.lockById(req.params.gameId);
+        const seat = game
+          ? await transaction.players.findByUserInGame({ gameId: game.id, userId: user.id })
+          : null;
+        if (!game || !isVisible(game, seat !== null)) {
+          return refuse(404, 'Game not found.');
+        }
+        if (!seat) {
+          return refuse(403, 'You are not in this game.');
+        }
+        if (game.status !== 'forming') {
+          return refuse(409, 'This game has already started.');
+        }
+        if (game.createdByUserId === user.id) {
+          return refuse(403, 'The creator cannot leave the game. Cancel it instead.');
+        }
+        await transaction.players.removeSeat(seat.id);
+        return { kind: 'ok', gameId: game.id, playerId: seat.id };
+      },
+    );
+    if (outcome.kind === 'failure') {
+      return problem(res, outcome.failure.status, outcome.failure.detail);
+    }
+    removeFromGameRooms(outcome.gameId, outcome.playerId);
+    return res.status(204).end();
+  },
+);
+
 function toGame(game: Game, playerCount: number, isMember: boolean): GameBody {
   return {
     id: game.id,
@@ -252,16 +337,12 @@ async function gameDetail(game: Game, viewerId: string): Promise<GameDetail> {
   return { game: toGame(game, seats.length, isMember), players: seats.map(toPlayer) };
 }
 
-function refuse(status: Failure['status'], detail: string): LifecycleOutcome {
-  return { kind: 'failure', failure: { status, detail } };
+// Non-members see only public games still forming. A private game stays invisible so its existence
+// isn't confirmed; a started one has nothing to offer them.
+function isVisible(game: Game, isMember: boolean): boolean {
+  return isMember || (!game.isPrivate && game.status === 'forming');
 }
 
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  for (let current = error; typeof current === 'object' && current !== null;) {
-    if ('code' in current && current.code === '23505') {
-      return 'constraint' in current && current.constraint === constraint;
-    }
-    current = 'cause' in current ? current.cause : null;
-  }
-  return false;
+function refuse(status: Failure['status'], detail: string): Outcome<never> {
+  return { kind: 'failure', failure: { status, detail } };
 }

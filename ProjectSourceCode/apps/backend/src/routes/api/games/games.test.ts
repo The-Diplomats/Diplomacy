@@ -129,6 +129,7 @@ describe('GET /games/:gameId', () => {
 
     expect((await client.post(`/games/${game.id}/start`)).status).toBe(200);
     expect((await stranger.get(`/games/${game.id}`)).status).toBe(404);
+    expect((await stranger.post(`/games/${game.id}/start`)).status).toBe(404);
     expect((await client.get(`/games/${game.id}`)).status).toBe(200);
   });
 });
@@ -226,6 +227,67 @@ describe('POST /games/:gameId/start', () => {
   });
 });
 
+describe('DELETE /games/:gameId', () => {
+  test('lets the creator cancel a forming game, which then disappears for everyone', async () => {
+    const { client } = await signedInUser();
+    const game = await createGame(client);
+    const [other] = await joinedBy(game.id, 1);
+
+    expect((await client.delete(`/games/${game.id}`)).status).toBe(204);
+    expect((await client.get(`/games/${game.id}`)).status).toBe(404);
+    expect((await other?.get(`/games/${game.id}`))?.status).toBe(404);
+    const mine = (await other?.get('/games?scope=mine'))?.body as GameList;
+    expect(mine.games.map((listed) => listed.id)).not.toContain(game.id);
+  });
+
+  test('refuses other players, hides private games, and keeps started games', async () => {
+    const { client } = await signedInUser();
+    const game = await createGame(client);
+    const [other] = await joinedBy(game.id, 2);
+    const secret = await createGame(client, { name: 'Secret', private: true });
+    const { client: stranger } = await signedInUser();
+
+    expect((await other?.delete(`/games/${game.id}`))?.status).toBe(403);
+    expect((await stranger.delete(`/games/${secret.id}`)).status).toBe(404);
+    expect((await client.post(`/games/${game.id}/start`)).status).toBe(200);
+    const started = await client.delete(`/games/${game.id}`);
+    expect(started.status).toBe(409);
+    expect(started.body.detail).toMatch(/already started/);
+  });
+});
+
+describe('POST /games/:gameId/leave', () => {
+  test('frees the seat and removes the chat the player sent', async () => {
+    const { client } = await signedInUser();
+    const game = await createGame(client);
+    const [other] = await joinedBy(game.id, 1);
+    expect((await other?.post(`/games/${game.id}/messages`, { text: 'hello' }))?.status).toBe(201);
+
+    expect((await other?.post(`/games/${game.id}/leave`))?.status).toBe(204);
+    const detail = (await client.get(`/games/${game.id}`)).body as GameDetail;
+    expect(detail.game.playerCount).toBe(1);
+    const messages = await client.get(`/games/${game.id}/messages`);
+    expect(messages.body.messages).toEqual([]);
+    expect((await other?.post(`/games/${game.id}/join`, {}))?.status).toBe(200);
+  });
+
+  test('refuses the creator, non-members and started games', async () => {
+    const { client } = await signedInUser();
+    const game = await createGame(client);
+    const [other] = await joinedBy(game.id, 2);
+    const secret = await createGame(client, { name: 'Secret', private: true });
+    const { client: stranger } = await signedInUser();
+
+    const creator = await client.post(`/games/${game.id}/leave`);
+    expect(creator.status).toBe(403);
+    expect(creator.body.detail).toMatch(/Cancel it instead/);
+    expect((await stranger.post(`/games/${game.id}/leave`)).status).toBe(403);
+    expect((await stranger.post(`/games/${secret.id}/leave`)).status).toBe(404);
+    expect((await client.post(`/games/${game.id}/start`)).status).toBe(200);
+    expect((await other?.post(`/games/${game.id}/leave`))?.status).toBe(409);
+  });
+});
+
 describe('GET /games', () => {
   test('lists my games a page at a time with no repeats', async () => {
     const { client } = await signedInUser();
@@ -258,6 +320,34 @@ describe('GET /games', () => {
     expect(ids).toContain(open.id);
     expect(ids).not.toContain(hidden.id);
     expect(res.games.every((game) => game.status === 'forming' && !game.private)).toBe(true);
+  });
+
+  test("leaves games I'm already in out of the open list", async () => {
+    const { client } = await signedInUser();
+    const own = await createGame(client, { name: 'My table' });
+    const { client: stranger } = await signedInUser();
+
+    const mine = (await client.get('/games?scope=open&limit=100')).body as GameList;
+    expect(mine.games.map((game) => game.id)).not.toContain(own.id);
+    const theirs = (await stranger.get('/games?scope=open&limit=100')).body as GameList;
+    expect(theirs.games.map((game) => game.id)).toContain(own.id);
+    const ended = (await stranger.get('/games?scope=open&state=ended')).body as GameList;
+    expect(ended.games).toEqual([]);
+  });
+
+  test('lists my ongoing games by default and ended ones on request', async () => {
+    const { client } = await signedInUser();
+    const forming = await createGame(client, { name: 'Forming' });
+    const finished = await createGame(client, { name: 'Finished' });
+    const abandoned = await createGame(client, { name: 'Abandoned' });
+    await db.update(games).set({ status: 'finished' }).where(eq(games.id, finished.id));
+    await db.update(games).set({ status: 'abandoned' }).where(eq(games.id, abandoned.id));
+
+    const ongoing = (await client.get('/games?scope=mine')).body as GameList;
+    expect(ongoing.games.map((game) => game.id)).toEqual([forming.id]);
+    const ended = (await client.get('/games?scope=mine&state=ended')).body as GameList;
+    expect(ended.games.map((game) => game.id)).toEqual([abandoned.id, finished.id]);
+    expect((await client.get('/games?state=over')).status).toBe(400);
   });
 
   test('defaults to my games and rejects a malformed cursor', async () => {

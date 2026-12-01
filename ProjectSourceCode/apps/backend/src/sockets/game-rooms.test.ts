@@ -89,10 +89,10 @@ afterAll(async () => {
   await teardownTestServices();
 });
 
-async function createTestGame(): Promise<string> {
+async function createTestGame(createdByUserId?: string): Promise<string> {
   const [game] = await db
     .insert(games)
-    .values({ name: `test_${randomUUID().slice(0, 8)}` })
+    .values({ name: `test_${randomUUID().slice(0, 8)}`, createdByUserId })
     .returning({ id: games.id });
   if (!game) {
     throw new Error('Failed to create test game');
@@ -336,6 +336,51 @@ describe('message:dm', () => {
   });
 });
 
+describe('leaving and cancelling', () => {
+  test('a player who leaves stops getting the game chat', async () => {
+    const gameId = await createTestGame();
+    const alice = await signedInUser();
+    const bob = await signedInUser();
+    await seatPlayer(gameId, alice.userId);
+    await seatPlayer(gameId, bob.userId);
+
+    const aliceSocket = await connect(alice.cookie);
+    const bobSocket = await connect(bob.cookie);
+    await join(aliceSocket, gameId);
+    await join(bobSocket, gameId);
+    const bobGot: Message[] = [];
+    bobSocket.on('message:new', (message) => bobGot.push(message));
+
+    await sendAs(bob.cookie, 'post', `/games/${gameId}/leave`, 204);
+    const aliceGets = nextMessage(aliceSocket);
+    await postMessage(alice.cookie, gameId, 'after bob left');
+    await aliceGets;
+    // The server writes to one socket in order, so the pong comes after any message sent to bob.
+    await new Promise((resolve) => {
+      bobSocket.once('health:pong', resolve);
+      bobSocket.emit('health:ping');
+    });
+
+    expect(bobGot).toEqual([]);
+  });
+
+  test('cancelling a game tells the players in it', async () => {
+    const alice = await signedInUser();
+    const bob = await signedInUser();
+    const gameId = await createTestGame(alice.userId);
+    await seatPlayer(gameId, alice.userId);
+    await seatPlayer(gameId, bob.userId);
+
+    const bobSocket = await connect(bob.cookie);
+    await join(bobSocket, gameId);
+    const bobGets = new Promise((resolve) => bobSocket.once('game:cancelled', resolve));
+
+    await sendAs(alice.cookie, 'delete', `/games/${gameId}`, 204);
+
+    expect(await bobGets).toEqual({ gameId });
+  });
+});
+
 describe('readiness events', () => {
   test('ready:changed reaches everyone in the game', async () => {
     const gameId = await createTestGame();
@@ -420,6 +465,19 @@ async function openPhase(gameId: string): Promise<void> {
     boardState: board,
     deadlineAt: new Date(Date.now() + 86_400_000),
   });
+}
+
+async function sendAs(
+  cookie: string,
+  method: 'post' | 'delete',
+  path: string,
+  status: number,
+): Promise<void> {
+  const res = await supertest(app)
+    [method](path)
+    .set('X-Forwarded-Proto', 'https')
+    .set('Cookie', cookie);
+  expect(res.status).toBe(status);
 }
 
 function nextEvent(
