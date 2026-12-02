@@ -120,14 +120,25 @@ export function useDmThread(gameId: string, participantId: string | null) {
   });
 }
 
-export function useLatestMessage(
+export function useLatestMessages(
   gameId: string,
-  participantId: string | null,
-): Message | undefined {
-  const publicThread = useGameMessages(gameId);
-  const dmThread = useDmThread(gameId, participantId);
-  const messages = participantId === null ? publicThread.data : dmThread.data;
-  return messages?.at(-1);
+  participantIds: readonly string[],
+): Record<string, Message | undefined> {
+  const { data: publicMessages } = useGameMessages(gameId);
+  const dmThreads = useQueries({
+    queries: participantIds.map((participantId) => ({
+      queryKey: dmThreadQueryKey(gameId, participantId),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getDmThread(gameId, participantId, signal),
+    })),
+  });
+
+  const latest: Record<string, Message | undefined> = {
+    [conversationKey(null)]: publicMessages?.at(-1),
+  };
+  participantIds.forEach((participantId, index) => {
+    latest[conversationKey(participantId)] = dmThreads[index]?.data?.at(-1);
+  });
+  return latest;
 }
 
 export function useSendDm(gameId: string) {

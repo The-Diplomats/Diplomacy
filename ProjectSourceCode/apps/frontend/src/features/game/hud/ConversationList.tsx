@@ -1,7 +1,55 @@
 import type { Message, Player } from '@diplomacy/contracts';
 
 import { POWER_COLORS } from '../../map/powers';
-import { conversationKey, useLatestMessage } from '../useChat';
+import { conversationKey, useLatestMessages } from '../useChat';
+
+type Conversation = {
+  participantId: string | null;
+  label: string;
+  detail: string;
+  color: string;
+  initials: string;
+  unread: number;
+};
+
+type Props = {
+  gameId: string;
+  players: Player[];
+  myPlayerId: string | undefined;
+  unread: Record<string, number>;
+  onSelect: (participantId: string | null) => void;
+};
+
+export function ConversationList({ gameId, players, myPlayerId, unread, onSelect }: Props) {
+  const conversations = buildConversations(players, myPlayerId, unread);
+  const latest = useLatestMessages(
+    gameId,
+    conversations.flatMap((conversation) =>
+      conversation.participantId === null ? [] : [conversation.participantId],
+    ),
+  );
+
+  return (
+    <div className="flex flex-col overflow-y-auto py-2">
+      {newestFirst(conversations, latest).map((conversation) => {
+        const key = conversationKey(conversation.participantId);
+        const newest = latest[key];
+        const isPublic = conversation.participantId === null;
+        return (
+          <ConversationRow
+            key={key}
+            label={conversation.label}
+            subtitle={newest ? previewText(newest, myPlayerId, isPublic) : conversation.detail}
+            color={conversation.color}
+            initials={conversation.initials}
+            unread={conversation.unread}
+            onClick={() => onSelect(conversation.participantId)}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export function playerName(player: Player): string {
   return displayName(player.username, player.power);
@@ -13,30 +61,15 @@ export function displayName(username: string | null, power: string | null): stri
 }
 
 type RowProps = {
-  gameId: string;
-  participantId: string | null;
-  myPlayerId: string | undefined;
   label: string;
-  detail: string;
+  subtitle: string;
   color: string;
   initials: string;
   unread: number;
   onClick: () => void;
 };
 
-function ConversationRow({
-  gameId,
-  participantId,
-  myPlayerId,
-  label,
-  detail,
-  color,
-  initials,
-  unread,
-  onClick,
-}: RowProps) {
-  const latest = useLatestMessage(gameId, participantId);
-  const subtitle = latest ? previewText(latest, myPlayerId, participantId === null) : detail;
+function ConversationRow({ label, subtitle, color, initials, unread, onClick }: RowProps) {
   return (
     <button
       type="button"
@@ -62,59 +95,57 @@ function ConversationRow({
   );
 }
 
-type Props = {
-  gameId: string;
-  players: Player[];
-  myPlayerId: string | undefined;
-  unread: Record<string, number>;
-  onSelect: (participantId: string | null) => void;
-};
+function buildConversations(
+  players: Player[],
+  myPlayerId: string | undefined,
+  unread: Record<string, number>,
+): Conversation[] {
+  const conversations: Conversation[] = [
+    {
+      participantId: null,
+      label: 'Public chat',
+      detail: 'Everyone in the game',
+      color: POWER_COLORS.neutral.fill,
+      initials: 'ALL',
+      unread: unread[conversationKey(null)] ?? 0,
+    },
+  ];
+  for (const player of players) {
+    if (player.id === myPlayerId) {
+      conversations.push({
+        participantId: player.id,
+        label: 'Notes',
+        detail: 'Only you can see these',
+        color: POWER_COLORS[player.power ?? 'water'].fill,
+        initials: 'ME',
+        unread: 0,
+      });
+    } else {
+      conversations.push({
+        participantId: player.id,
+        label: playerName(player),
+        detail: 'No messages yet',
+        color: POWER_COLORS[player.power ?? 'neutral'].fill,
+        initials: playerName(player).slice(0, 2).toUpperCase(),
+        unread: unread[conversationKey(player.id)] ?? 0,
+      });
+    }
+  }
+  return conversations;
+}
 
-export function ConversationList({ gameId, players, myPlayerId, unread, onSelect }: Props) {
-  const others = players.filter((player) => player.id !== myPlayerId);
-
-  return (
-    <div className="flex flex-col overflow-y-auto py-2">
-      <ConversationRow
-        gameId={gameId}
-        participantId={null}
-        myPlayerId={myPlayerId}
-        label="Public chat"
-        detail="Everyone in the game"
-        color={POWER_COLORS.neutral.fill}
-        initials="ALL"
-        onClick={() => onSelect(null)}
-        unread={unread[conversationKey(null)] ?? 0}
-      />
-      {myPlayerId && (
-        <ConversationRow
-          gameId={gameId}
-          participantId={myPlayerId}
-          myPlayerId={myPlayerId}
-          label="Notes"
-          detail="Only you can see these"
-          color={POWER_COLORS.water.fill}
-          initials="ME"
-          onClick={() => onSelect(myPlayerId)}
-          unread={0}
-        />
-      )}
-      {others.map((player) => (
-        <ConversationRow
-          gameId={gameId}
-          participantId={player.id}
-          myPlayerId={myPlayerId}
-          key={player.id}
-          label={playerName(player)}
-          detail="No messages yet"
-          color={POWER_COLORS[player.power ?? 'neutral'].fill}
-          initials={playerName(player).slice(0, 2).toUpperCase()}
-          onClick={() => onSelect(player.id)}
-          unread={unread[conversationKey(player.id)] ?? 0}
-        />
-      ))}
-    </div>
-  );
+function newestFirst(
+  conversations: Conversation[],
+  latest: Record<string, Message | undefined>,
+): Conversation[] {
+  return [...conversations].sort((first, second) => {
+    const firstAt = latest[conversationKey(first.participantId)]?.createdAt ?? '';
+    const secondAt = latest[conversationKey(second.participantId)]?.createdAt ?? '';
+    if (firstAt === secondAt) {
+      return 0;
+    }
+    return firstAt > secondAt ? -1 : 1;
+  });
 }
 
 function previewText(message: Message, myPlayerId: string | undefined, isPublic: boolean): string {
@@ -131,7 +162,7 @@ function previewSender(
     return 'You';
   }
   // Power is not needed in the chat preview of a private message with a human player because
-  // the power is in the chat title and preview space is preciously small
+  // the power is in the chat title and preview space is small
   if (message.fromUsername && !isPublic) {
     return message.fromUsername;
   }
