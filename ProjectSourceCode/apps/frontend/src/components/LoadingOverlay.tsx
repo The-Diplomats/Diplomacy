@@ -1,6 +1,5 @@
-import { Loader2 } from 'lucide-react';
-
 import { useMapData } from '../features/map/useMapData';
+import { LoadingScreen } from './LoadingScreen';
 
 export function LoadingOverlay() {
   const { isLoading, isError, refetch } = useMapData();
@@ -27,9 +26,5 @@ export function LoadingOverlay() {
     return null;
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black">
-      <Loader2 className="spin-forever h-16 w-16 text-white" />
-    </div>
-  );
+  return <LoadingScreen label="Loading the map" />;
 }

@@ -88,7 +88,7 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   (shadcn-Base-UI constraint: no `asChild` on triggers. Buttons that navigate should take an
   `onClick={() => navigate(...)}` or be wrapped in `<Link>`.)
 - **Link as the preferred wrapper for cards and other large clickable regions** — right-click to open in new tab,
-  keyboard navigable, focus ring for free. See `features/lobby/LobbyPage.tsx` `GameCard`.
+  keyboard navigable, focus ring for free. See `features/lobby/GameCard.tsx`.
 
 ## MSW (dev + tests)
 
@@ -97,6 +97,8 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **Test fixtures use `ACCEPTED_CODE_PATTERN = /^\d{6}$/`** — any 6-digit code works. Don't hardcode specific codes; it
   makes the mocks brittle.
 - **Login mocks gate on `verified`** — return 403 when the user is unverified, mirroring backend behavior.
+- **Games mocks are stateful** (`mocks/handlers/games.ts`): seeded open games, create, join, and a private game behind
+  the invite code `TREATY22` for trying code joins in dev.
 
 ## Styling
 
@@ -120,6 +122,15 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   the shared `QueryClientProvider`.
 - **Real sessions in tests** come from MSW returning 200 with a user payload. Don't fake session state directly in the
   store.
+- **Test harness in `src/test/`.** `setup.ts` starts an MSW worker with no handlers and loads `index.css` (so overlays
+  and hit-testing behave as in the app); each test adds what it needs with `worker.use(...)`, and unhandled requests
+  fail the test. `msw.ts` has `signedIn()`, `makeGame()` and `problemResponse()`; `render.tsx`'s
+  `renderWithProviders(ui, { route, path })` gives a fresh `QueryClient` (no retries) and a router whose `/game/:id` and
+  `/lobby` show marker pages, so a test can assert where a click led.
+- **New test-only dependencies go in `optimizeDeps.include`** (`vitest.config.ts`). One Vite only discovers mid-run
+  reloads the page, which loads React twice and fails the running test.
+- **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.
+  Show failures with `problemMessage(error)`, which prefers the server's ProblemDetails `detail`.
 - **E2E specs live in `e2e/`** (Playwright Test, `*.spec.ts`) and run against a real stack, never MSW. Sign in through
   the UI or API with the seeded `e2e-auth` user; build heavier world state with a backend scenario. Tag a spec `@smoke`
   only if it is safe against prod: anything it creates, it deletes before it ends (create, assert, delete).

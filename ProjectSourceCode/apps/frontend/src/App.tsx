@@ -2,10 +2,13 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@ta
 import { ThemeProvider } from 'next-themes';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 
+import { shouldRetryQuery } from './api/errors.ts';
 import { LoadingOverlay } from './components/LoadingOverlay.tsx';
+import { Toaster } from './components/ui/sonner.tsx';
 import { AuthGate } from './features/auth/AuthGate.tsx';
 import { AuthPanel } from './features/auth/AuthPanel.tsx';
 import { GamePage } from './features/game/GamePage.tsx';
+import { JoinLinkPage } from './features/lobby/JoinLinkPage.tsx';
 import { LobbyPage } from './features/lobby/LobbyPage.tsx';
 import { reportIfUnavailable } from './features/maintenance/maintenance.ts';
 import { MaintenanceOverlay } from './features/maintenance/MaintenanceOverlay.tsx';
@@ -15,6 +18,7 @@ import GameRules from './features/rules/GameRules.tsx';
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: reportIfUnavailable }),
   mutationCache: new MutationCache({ onError: reportIfUnavailable }),
+  defaultOptions: { queries: { retry: shouldRetryQuery } },
 });
 
 export function App() {
@@ -29,6 +33,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <LoadingOverlay />
         <MaintenanceOverlay />
+        <Toaster position="top-center" />
         <BrowserRouter>
           <MapBackdrop />
           <Routes>
@@ -47,6 +52,14 @@ export function App() {
               element={
                 <AuthGate>
                   <LobbyPage />
+                </AuthGate>
+              }
+            />
+            <Route
+              path="/join/:code"
+              element={
+                <AuthGate>
+                  <JoinLinkPage />
                 </AuthGate>
               }
             />

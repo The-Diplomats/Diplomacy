@@ -8,6 +8,11 @@ import { MapBoard } from './MapBoard.tsx';
 import { MapProvider } from './MapContext.tsx';
 import { useMapData } from './useMapData.ts';
 
+// A filter on the map layer is drawn once and kept; a full-screen backdrop-filter over the map made
+// the GPU re-blur the whole map on every visit and froze the screen for over a second.
+const BLURRED_ROUTES = ['/lobby', '/rules', '/join'];
+const BACKDROP_BLUR = 'blur(8px)';
+
 // Fullscreen Deluxe-styled map backdrop for non-game pages (login, lobby, etc). Zoom + drag-pan
 // via useZoomPan. Hidden on /game/* routes where MapCanvas takes over.
 export function MapBackdrop() {
@@ -17,6 +22,7 @@ export function MapBackdrop() {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const zoomPan = useZoomPan();
   const isGameRoute = location.pathname.startsWith('/game/');
+  const blurred = BLURRED_ROUTES.some((route) => location.pathname.startsWith(route));
 
   if (isGameRoute || !data) {
     return null;
@@ -40,6 +46,7 @@ export function MapBackdrop() {
           transform: `translate(${zoomPan.pan.x}px, ${zoomPan.pan.y}px) scale(${zoomPan.zoom})`,
           transformOrigin: 'center center',
           willChange: 'transform',
+          filter: blurred ? BACKDROP_BLUR : undefined,
         }}
       >
         <svg

@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 
 export default function GameRules() {
   return (
-    <div className="fixed inset-0 z-20 overflow-y-auto bg-background/90 text-foreground backdrop-blur-sm">
+    <div className="fixed inset-0 z-20 overflow-y-auto bg-background/90 text-foreground">
       <main className="mx-auto max-w-4xl px-6 py-10">
         <header className="mb-10 text-center">
           <h1 className="text-4xl font-bold">How to Play Diplomacy</h1>

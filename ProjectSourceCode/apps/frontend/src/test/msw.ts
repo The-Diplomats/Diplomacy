@@ -1,0 +1,35 @@
+import type { Game, User } from '@diplomacy/contracts';
+import { http, HttpResponse } from 'msw';
+import { setupWorker } from 'msw/browser';
+
+/** Starts with no handlers; each test adds the responses it needs with `worker.use`. */
+export const worker = setupWorker();
+
+export const testUser: User = {
+  id: '00000000-0000-4000-8000-000000000001',
+  email: 'tester@example.com',
+  username: 'tester',
+};
+
+export function signedIn(user: User = testUser) {
+  return http.get('/api/auth/me', () => HttpResponse.json(user));
+}
+
+export function problemResponse(status: number, detail: string) {
+  return HttpResponse.json({ type: 'about:blank', title: 'Error', status, detail }, { status });
+}
+
+export function makeGame(overrides: Partial<Game> = {}): Game {
+  return {
+    id: crypto.randomUUID(),
+    name: 'Test game',
+    status: 'forming',
+    createdByUserId: testUser.id,
+    playerCount: 1,
+    maxPlayers: 7,
+    createdAt: '2026-12-01T12:00:00.000Z',
+    private: false,
+    currentPhase: null,
+    ...overrides,
+  };
+}
