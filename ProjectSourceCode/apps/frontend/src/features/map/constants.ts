@@ -32,8 +32,10 @@ export const HOVER_EXTENSIONS: Record<string, { fill: string; stroke: string }> 
 // Zoom + pan tuning.
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 5;
-export const WHEEL_ZOOM_SPEED = 0.0015;
+export const WHEEL_ZOOM_SPEED = 0.003;
 export const KEY_ZOOM_STEP = 1.2;
+// How far a press moves before it's a drag rather than a click.
+export const DRAG_THRESHOLD_PX = 4;
 
 export const MAP_PERSPECTIVE_PX = 1200;
 export const MAP_TILT_DEG = 55;

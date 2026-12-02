@@ -93,6 +93,20 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **Map interaction uses event delegation** — one `onClick` on the SVG root reads
   `event.target.closest('[data-province]')?.dataset.province` and dispatches to the Zustand store.
 
+## Board pieces
+
+- **The pieces are a three.js layer over the SVG map** (`features/map/three/`), lazy loaded so three.js stays out of the
+  main bundle. Each frame copies the board's computed CSS tilt and zoom matrices, so the pieces follow the CSS board
+  rather than owning a camera. Its `<Canvas>` keeps `pointerEvents: 'none'`; without it the canvas covers the map and
+  hover, click, zoom and drag all stop.
+- **Without WebGL** (`supportsWebGL()` in `webgl.ts`), `FlatPieces` draws godip's unit icons in the SVG instead.
+- **Piece spots live in `features/map/piece-positions.json`**, over the defaults in `positions.ts`: each location's unit
+  and dislodged spot in map coordinates, with an optional `angle` (degrees clockwise from facing west).
+- **Piece models** are `public/models/*.stl`, CC BY-SA 4.0; credit in `public/models/ATTRIBUTIONS.md`. Colours, sizes
+  and lights are in `three/style.ts`.
+- **Supply centres take their owner's colour** once a board is passed to `MapCanvas` (`provinceTint` in `powers.ts`);
+  other provinces keep their home colour.
+
 ## Routing
 
 - **React Router v7.** Routes declared in `App.tsx`.
@@ -136,12 +150,13 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **Real sessions in tests** come from MSW returning 200 with a user payload. Don't fake session state directly in the
   store.
 - **Test harness in `src/test/`.** `setup.ts` starts an MSW worker with no handlers and loads `index.css` (so overlays
-  and hit-testing behave as in the app); each test adds what it needs with `worker.use(...)`, and unhandled requests
-  fail the test. Each test unmounts when it ends, waits for the requests it already sent, and dismisses its toasts, so
-  nothing carries into the next test. `msw.ts` has `signedIn()`, `makeGame()`, `makePlayer()` and `problemResponse()`;
-  `render.tsx`'s `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game
-  socket (a fake from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can
-  assert where a click led.
+  and hit-testing behave as in the app); each test adds what it needs with `worker.use(...)`, and unhandled `/api/` and
+  `/socket.io/` requests fail the test (Vite serves everything else). Each test unmounts when it ends, waits for the
+  requests it already sent, and dismisses its toasts, so nothing carries into the next test. `msw.ts` has `signedIn()`,
+  `makeGame()`, `makePlayer()` and `problemResponse()`; `render.tsx`'s
+  `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game socket (a fake
+  from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can assert where a
+  click led.
 - **New test-only dependencies go in `optimizeDeps.include`** (`vitest.config.ts`). One Vite only discovers mid-run
   reloads the page, which loads React twice and fails the running test.
 - **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.

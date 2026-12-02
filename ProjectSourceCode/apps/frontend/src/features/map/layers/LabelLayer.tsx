@@ -10,7 +10,6 @@ import {
 import {
   COUNTRY_LABEL_POSITIONS,
   COUNTRY_LABEL_TEXT,
-  getProvinceOwner,
   PROVINCE_LABEL_OVERRIDES,
   provinceIdFromLabel,
   seaLabelOverride,
@@ -81,7 +80,7 @@ export function CountryLabels() {
 // Labels from godip's SVG `names` layer — classified into country / sea / province / skip.
 // Province labels honor PROVINCE_LABEL_OVERRIDES for horizontal, hand-placed positioning.
 export function GodipLabels() {
-  const { data, toggles } = useMap();
+  const { data, toggles, tintOf } = useMap();
   return (
     <>
       {data.labels.map((label, index) => {
@@ -190,7 +189,7 @@ export function GodipLabels() {
         const effectiveAnchor = override ? 'middle' : undefined;
         // Russia's land is near-white parchment so white text would wash out; use dark fill with
         // a cream halo instead to match the darker country-label reads.
-        const isRussian = provId ? getProvinceOwner(provId) === 'russia' : false;
+        const isRussian = provId ? tintOf(provId) === 'russia' : false;
         const fillColor = isRussian ? '#0a0804' : '#ffffff';
         const strokeColor = isRussian ? '#fcf9ee' : '#0a0804';
         // Spain's South Coast gets a curved baseline (smile under Iberia). Identify by text +

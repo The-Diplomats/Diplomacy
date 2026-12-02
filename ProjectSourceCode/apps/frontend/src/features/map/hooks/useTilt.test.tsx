@@ -39,6 +39,29 @@ describe('useTilt', () => {
     await expect.poll(boardAngle).toBe(0);
     await expect.element(page.getByRole('button', { name: 'Tilt less' })).toBeDisabled();
   });
+
+  test('keeps the provinces under the pointer when tilted', async () => {
+    await renderBoard();
+    await page.getByRole('button', { name: 'Tilt the board' }).click();
+    await expect.poll(boardAngle).toBe(55);
+    await expect.poll(() => document.getElementById('mun')).toBeTruthy();
+
+    const board = document
+      .querySelector<SVGPathElement>('path#mun')!
+      .ownerSVGElement!.getBoundingClientRect();
+    const column = board.left + board.width / 2;
+    const wrappers = [...document.querySelectorAll<HTMLElement>('div')].filter((element) =>
+      /^(rotateX|translate)\(/.test(element.style.transform),
+    );
+    const hitWrappers: number[] = [];
+    for (let y = Math.ceil(board.top); y < board.bottom; y += 1) {
+      const hit = document.elementFromPoint(column, y);
+      if (hit instanceof HTMLElement && wrappers.includes(hit)) {
+        hitWrappers.push(y);
+      }
+    }
+    expect(hitWrappers).toEqual([]);
+  });
 });
 
 function Board() {

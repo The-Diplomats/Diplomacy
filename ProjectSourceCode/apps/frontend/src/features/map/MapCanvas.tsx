@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import type { BoardState } from '@diplomacy/contracts';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 
 import { BoardEdges } from './BoardEdges.tsx';
 import {
+  DRAG_THRESHOLD_PX,
   MAP_EXTENSION_LEFT,
   MAP_EXTENSION_X,
   MAP_EXTENSION_Y,
@@ -10,22 +12,34 @@ import {
 import { useLayerToggles } from './hooks/useLayerToggles.ts';
 import type { Tilt } from './hooks/useTilt.ts';
 import type { ZoomPan } from './hooks/useZoomPan.ts';
+import { FlatPieces } from './layers/FlatPieces.tsx';
 import { MapBoard } from './MapBoard.tsx';
 import { MapProvider } from './MapContext.tsx';
+import { piecePositions } from './positions.ts';
+import { SceneBoundary } from './SceneBoundary.tsx';
 import { useMapData } from './useMapData.ts';
+import { supportsWebGL } from './webgl.ts';
+
+const BoardScene = lazy(() => import('./three/BoardScene.tsx'));
 
 type Props = {
   zoomPan: ZoomPan;
   onSelectProvince?: (id: string) => void;
   selectedProvinceId?: string | null;
   tilt?: Tilt;
+  board?: BoardState;
 };
 
-export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt }: Props) {
+export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt, board }: Props) {
   const { data } = useMapData();
   const toggles = useLayerToggles();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [internalSelected, setInternalSelected] = useState<string | null>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
+  const planeRef = useRef<HTMLDivElement>(null);
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const positions = useMemo(() => (data ? piecePositions(data) : {}), [data]);
+  const [sceneFailed, setSceneFailed] = useState(false);
 
   if (!data) {
     return null;
@@ -45,69 +59,113 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt 
   // player clicks elsewhere. HUD will replace this with its own treatment later.
   const activeHoverId = hoveredId ?? selected;
 
+  const showScene = supportsWebGL() && !sceneFailed;
   const cursor = zoomPan.zoom > 1 ? (zoomPan.isDragging ? 'grabbing' : 'grab') : 'default';
 
   return (
-    <div
-      ref={zoomPan.viewportRef}
-      className="absolute inset-0 z-0"
-      onPointerDown={(event) => {
-        tilt?.onPointerDown(event);
-        zoomPan.onPointerDown(event);
-      }}
-      onPointerMove={(event) => {
-        tilt?.onPointerMove(event);
-        zoomPan.onPointerMove(event);
-      }}
-      onPointerUp={(event) => {
-        tilt?.onPointerUp(event);
-        zoomPan.onPointerUp(event);
-      }}
-      onPointerCancel={(event) => {
-        tilt?.onPointerUp(event);
-        zoomPan.onPointerUp(event);
-      }}
-      onLostPointerCapture={tilt?.onLostPointerCapture}
-      onContextMenu={tilt ? (event) => event.preventDefault() : undefined}
-      style={{
-        cursor: tilt?.isDragging ? 'ns-resize' : cursor,
-        touchAction: 'none',
-        isolation: 'isolate',
-        perspective: `${MAP_PERSPECTIVE_PX}px`,
-      }}
-    >
+    <>
       <div
-        className={`h-full w-full ${tilt?.isDragging ? '' : 'transition-transform duration-500 ease-in-out motion-reduce:transition-none'}`}
-        style={{ transform: `rotateX(${tilt?.angle ?? 0}deg)`, transformStyle: 'preserve-3d' }}
+        ref={zoomPan.viewportRef}
+        className="absolute inset-0 z-0"
+        onPointerDown={(event) => {
+          pressedAt.current = { x: event.clientX, y: event.clientY };
+          tilt?.onPointerDown(event);
+          zoomPan.onPointerDown(event);
+        }}
+        onPointerMove={(event) => {
+          tilt?.onPointerMove(event);
+          zoomPan.onPointerMove(event);
+        }}
+        onPointerUp={(event) => {
+          tilt?.onPointerUp(event);
+          zoomPan.onPointerUp(event);
+        }}
+        onPointerCancel={(event) => {
+          tilt?.onPointerUp(event);
+          zoomPan.onPointerUp(event);
+        }}
+        // A pan ends with a click on whatever province is under the pointer; that isn't a selection.
+        onClickCapture={(event) => {
+          const start = pressedAt.current;
+          if (
+            start &&
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > DRAG_THRESHOLD_PX
+          ) {
+            event.stopPropagation();
+          }
+        }}
+        onLostPointerCapture={tilt?.onLostPointerCapture}
+        onContextMenu={tilt ? (event) => event.preventDefault() : undefined}
+        style={{
+          cursor: tilt?.isDragging ? 'ns-resize' : cursor,
+          touchAction: 'none',
+          isolation: 'isolate',
+          perspective: `${MAP_PERSPECTIVE_PX}px`,
+        }}
       >
+        {/* Not pointer targets: tilted, they share a depth with the map and win every few rows. */}
         <div
-          className={`h-full w-full ${zoomPan.isDragging ? '' : 'transition-transform duration-180 ease-out motion-reduce:transition-none'}`}
-          style={{
-            transform: `translate(${zoomPan.pan.x}px, ${zoomPan.pan.y}px) scale3d(${zoomPan.zoom}, ${zoomPan.zoom}, ${zoomPan.zoom})`,
-            transformOrigin: 'center center',
-            transformStyle: 'preserve-3d',
-            containerType: 'size',
-            willChange: 'transform',
-          }}
+          ref={tiltRef}
+          className={`pointer-events-none h-full w-full ${tilt?.isDragging ? '' : 'transition-transform duration-500 ease-in-out motion-reduce:transition-none'}`}
+          style={{ transform: `rotateX(${tilt?.angle ?? 0}deg)`, transformStyle: 'preserve-3d' }}
         >
-          <BoardEdges />
-          <svg
-            viewBox={`${-MAP_EXTENSION_LEFT} ${-MAP_EXTENSION_Y} ${data.width + MAP_EXTENSION_X} ${data.height + 2 * MAP_EXTENSION_Y}`}
-            preserveAspectRatio="xMidYMid meet"
-            className="h-full w-full"
-            style={{ pointerEvents: 'none' }}
+          <div
+            ref={planeRef}
+            className={`pointer-events-none h-full w-full ${zoomPan.isDragging ? '' : 'transition-transform duration-180 ease-out motion-reduce:transition-none'}`}
+            style={{
+              transform: `translate(${zoomPan.pan.x}px, ${zoomPan.pan.y}px) scale3d(${zoomPan.zoom}, ${zoomPan.zoom}, ${zoomPan.zoom})`,
+              transformOrigin: 'center center',
+              transformStyle: 'preserve-3d',
+              containerType: 'size',
+              willChange: 'transform',
+            }}
           >
-            <MapProvider data={data} toggles={toggles}>
-              <MapBoard
-                hoveredId={activeHoverId}
-                onHoverEnter={setHoveredId}
-                onHoverLeave={(id) => setHoveredId((current) => (current === id ? null : current))}
-                onClickProvince={handleClick}
-              />
-            </MapProvider>
-          </svg>
+            <BoardEdges />
+            <svg
+              viewBox={`${-MAP_EXTENSION_LEFT} ${-MAP_EXTENSION_Y} ${data.width + MAP_EXTENSION_X} ${data.height + 2 * MAP_EXTENSION_Y}`}
+              preserveAspectRatio="xMidYMid meet"
+              className="h-full w-full"
+              style={{ pointerEvents: 'none' }}
+            >
+              <MapProvider data={data} toggles={toggles} board={board}>
+                <MapBoard
+                  hoveredId={activeHoverId}
+                  onHoverEnter={setHoveredId}
+                  onHoverLeave={(id) =>
+                    setHoveredId((current) => (current === id ? null : current))
+                  }
+                  onClickProvince={handleClick}
+                />
+                {board && !showScene && <FlatPieces board={board} positions={positions} />}
+              </MapProvider>
+            </svg>
+          </div>
         </div>
       </div>
-    </div>
+      {board && showScene && (
+        // Screen-sized and centred on the board, so tilted pieces can reach past its box like the map.
+        <div className="pointer-events-none absolute top-1/2 left-1/2 h-screen w-screen -translate-x-1/2 -translate-y-1/2">
+          <SceneBoundary
+            onError={() => {
+              setSceneFailed(true);
+              void import('./three/models.ts').then(
+                ({ forgetModels }) => forgetModels(),
+                () => {},
+              );
+            }}
+          >
+            <Suspense fallback={null}>
+              <BoardScene
+                board={board}
+                data={data}
+                positions={positions}
+                tiltRef={tiltRef}
+                planeRef={planeRef}
+              />
+            </Suspense>
+          </SceneBoundary>
+        </div>
+      )}
+    </>
   );
 }

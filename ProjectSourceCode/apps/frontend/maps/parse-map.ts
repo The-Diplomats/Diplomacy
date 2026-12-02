@@ -15,6 +15,7 @@ type ProvinceData = { id: string; d: string };
 type ImpassableData = { d: string };
 type DecorativeRegionData = { id: string; d: string };
 type SupplyCenterData = { id: string; x: number; y: number };
+type UnitCenterData = { id: string; x: number; y: number };
 type BorderData = { d: string; kind: 'path' | 'polyline' | 'polygon' };
 type LabelData = {
   text: string;
@@ -34,6 +35,7 @@ type MapData = {
   impassables: ImpassableData[];
   decorativeRegions: DecorativeRegionData[];
   supplyCenters: SupplyCenterData[];
+  unitCenters: UnitCenterData[];
   borders: BorderData[];
   labels: LabelData[];
   noise?: NoisePattern;
@@ -135,6 +137,83 @@ function parseSupplyCenters(layer: Element): SupplyCenterData[] {
     result.push({ id, x, y });
   }
   return result;
+}
+
+// godip's province-centers layer: where it draws units in provinces without a supply centre, and
+// on each coast. Every entry is a ring of circles; its centre is the unit's spot.
+function parseUnitCenters(layer: Element): UnitCenterData[] {
+  const result: UnitCenterData[] = [];
+  for (const path of layer.querySelectorAll('path[id]')) {
+    const id = (path.getAttribute('id') ?? '').replace(SC_ID_SUFFIX_RE, '');
+    const d = path.getAttribute('d');
+    if (!d || !PROVINCE_ID_RE.test(id)) {
+      continue;
+    }
+    result.push({ id, ...ringCenter(d) });
+  }
+  return result;
+}
+
+// Walks the m/c/l/z commands (absolute or relative) and returns the centre of the endpoints'
+// bounding box.
+function ringCenter(pathD: string): { x: number; y: number } {
+  const tokens = pathD.match(/[a-z]|-?(?:\d+(?:\.\d*)?|\.\d+)(?:e-?\d+)?/gi) ?? [];
+  let command = 'M';
+  let x = 0;
+  let y = 0;
+  let startX = 0;
+  let startY = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const visit = () => {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  };
+  let index = 0;
+  const next = () => Number(tokens[index++]);
+  while (index < tokens.length) {
+    const token = tokens[index] ?? '';
+    if (/[a-zA-Z]/.test(token)) {
+      command = token;
+      index += 1;
+      if (command === 'z' || command === 'Z') {
+        x = startX;
+        y = startY;
+      }
+      continue;
+    }
+    const relative = command === command.toLowerCase();
+    const upper = command.toUpperCase();
+    if (upper === 'M' || upper === 'L') {
+      const nx = next();
+      const ny = next();
+      x = relative ? x + nx : nx;
+      y = relative ? y + ny : ny;
+      if (upper === 'M') {
+        startX = x;
+        startY = y;
+        command = relative ? 'l' : 'L';
+      }
+    } else if (upper === 'C') {
+      index += 4;
+      const nx = next();
+      const ny = next();
+      x = relative ? x + nx : nx;
+      y = relative ? y + ny : ny;
+    } else {
+      throw new Error(`Unexpected path command ${command} in a province centre`);
+    }
+    visit();
+  }
+  return { x: round((minX + maxX) / 2), y: round((minY + maxY) / 2) };
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 function parseDecorativeRegions(layer: Element): DecorativeRegionData[] {
@@ -265,6 +344,7 @@ function parseMap(): MapData {
   const provincesLayer = doc.querySelector('g[id="provinces"]');
   const backgroundLayer = doc.querySelector('g[id="background"]');
   const supplyCentersLayer = doc.querySelector('g[id="supply-centers"]');
+  const unitCentersLayer = doc.querySelector('g[id="province-centers"]');
   const foregroundLayer = doc.querySelector('g[id="foreground"]');
   const namesLayer = doc.querySelector('g[id="names"]');
 
@@ -275,6 +355,7 @@ function parseMap(): MapData {
     impassables: backgroundLayer ? parseImpassables(backgroundLayer) : [],
     decorativeRegions: foregroundLayer ? parseDecorativeRegions(foregroundLayer) : [],
     supplyCenters: supplyCentersLayer ? parseSupplyCenters(supplyCentersLayer) : [],
+    unitCenters: unitCentersLayer ? parseUnitCenters(unitCentersLayer) : [],
     borders: foregroundLayer ? parseBorders(foregroundLayer) : [],
     labels: namesLayer ? parseLabels(namesLayer) : [],
     noise: parseNoise(doc),
@@ -284,7 +365,7 @@ function parseMap(): MapData {
 
 const data = parseMap();
 console.log(
-  `Parsed ${data.provinces.length} provinces, ${data.impassables.length} impassables, ${data.decorativeRegions.length} decorative regions, ${data.supplyCenters.length} SCs, ${data.borders.length} borders, ${data.labels.length} labels, noise=${data.noise ? 'yes' : 'no'}`,
+  `Parsed ${data.provinces.length} provinces, ${data.impassables.length} impassables, ${data.decorativeRegions.length} decorative regions, ${data.supplyCenters.length} SCs, ${data.unitCenters.length} unit centres, ${data.borders.length} borders, ${data.labels.length} labels, noise=${data.noise ? 'yes' : 'no'}`,
 );
 
 mkdirSync(dirname(OUTPUT), { recursive: true });

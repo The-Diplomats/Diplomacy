@@ -1,3 +1,5 @@
+import type { BoardState } from '@diplomacy/contracts';
+
 export type Power =
   | 'england'
   | 'france'
@@ -158,6 +160,18 @@ export const COUNTRY_LABEL_TEXT: Record<Exclude<Power, 'neutral' | 'water'>, str
 
 export function getProvinceOwner(id: string): Power {
   return PROVINCE_OWNERS[id] ?? 'neutral';
+}
+
+/** Supply centres take their owner's colour once a game is on; everything else keeps its home's. */
+export function provinceTint(
+  provinceId: string,
+  supplyCenterIds: ReadonlySet<string>,
+  board?: Pick<BoardState, 'supplyCenters'>,
+): Power {
+  if (!board || !supplyCenterIds.has(provinceId)) {
+    return getProvinceOwner(provinceId);
+  }
+  return board.supplyCenters[provinceId] ?? 'neutral';
 }
 
 // Hand-authored label positions for provinces, overriding godip's rotated positions so each

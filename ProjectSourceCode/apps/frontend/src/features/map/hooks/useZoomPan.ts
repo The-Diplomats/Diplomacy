@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { KEY_ZOOM_STEP, MAX_ZOOM, MIN_ZOOM, WHEEL_ZOOM_SPEED } from '../constants.ts';
+import {
+  DRAG_THRESHOLD_PX,
+  KEY_ZOOM_STEP,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  WHEEL_ZOOM_SPEED,
+} from '../constants.ts';
+
+const LINE_PX = 33;
 
 export type ZoomPan = {
   zoom: number;
@@ -98,7 +106,9 @@ export function useZoomPan({ wheel = false, keyboard = false }: Options = {}): Z
       const cy = e.clientY - rect.top - rect.height / 2;
       const currentZoom = zoomRef.current;
       const currentPan = panRef.current;
-      const factor = Math.exp(-e.deltaY * WHEEL_ZOOM_SPEED);
+      // Firefox reports mouse wheels in lines rather than pixels.
+      const deltaPx = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * LINE_PX : e.deltaY;
+      const factor = Math.exp(-deltaPx * WHEEL_ZOOM_SPEED);
       const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentZoom * factor));
       const ratio = nextZoom / currentZoom;
       const nextPan = {
@@ -123,7 +133,7 @@ export function useZoomPan({ wheel = false, keyboard = false }: Options = {}): Z
   const onPointerMove = (e: React.PointerEvent) => {
     if (pressed.current && !isDragging) {
       const distance = Math.hypot(e.clientX - dragStart.current.x, e.clientY - dragStart.current.y);
-      if (distance > 4) {
+      if (distance > DRAG_THRESHOLD_PX) {
         setIsDragging(true);
         viewportElementRef.current?.setPointerCapture(e.pointerId);
       }

@@ -11,6 +11,7 @@ export default mergeConfig(
     optimizeDeps: {
       include: [
         '@base-ui/react/popover',
+        '@react-three/fiber',
         '@tanstack/react-query',
         'msw/browser',
         'next-themes',
@@ -20,6 +21,10 @@ export default mergeConfig(
         'react-router',
         'socket.io-client',
         'sonner',
+        'three',
+        'three/addons/environments/RoomEnvironment.js',
+        'three/addons/loaders/STLLoader.js',
+        'three/addons/utils/BufferGeometryUtils.js',
         'vitest-browser-react',
       ],
     },
