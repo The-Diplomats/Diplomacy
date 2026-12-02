@@ -1,0 +1,363 @@
+import type { GameDetail } from '@diplomacy/contracts';
+import type { QueryClient } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { toast } from 'sonner';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
+
+import { createFakeSocket } from '../../test/fake-socket';
+import { makeGame, makePlayer, problemResponse, signedIn, testUser, worker } from '../../test/msw';
+import { renderWithProviders } from '../../test/render';
+import { GamePage } from './GamePage';
+
+const SESSION_LAG_MS = 100;
+
+const me = makePlayer({ userId: testUser.id, username: testUser.username });
+const host = makePlayer({ username: 'host' });
+
+describe('GamePage', () => {
+  test('fits the waiting room on a short phone screen, scrolling inside the card', async () => {
+    await page.viewport(375, 560);
+    try {
+      const game = mockGame({
+        game: makeGame({ private: true, inviteCode: 'TREATY22' }),
+        players: [me],
+      });
+      await renderGame(game.id);
+      await expect.element(page.getByText('TREATY22')).toBeVisible();
+
+      const card = page.getByRole('heading', { level: 1 }).element().closest('[data-slot="card"]');
+      const box = card?.getBoundingClientRect();
+      expect(box?.top).toBeGreaterThanOrEqual(0);
+      expect(box?.bottom).toBeLessThanOrEqual(window.innerHeight);
+    } finally {
+      await page.viewport(1920, 1080);
+    }
+  });
+
+  test('says when a game is gone or not open to the player', async () => {
+    worker.use(
+      signedIn(),
+      http.get('/api/games/:gameId', () => problemResponse(404, 'Game not found.')),
+    );
+    await renderGame(crypto.randomUUID());
+
+    await expect.element(page.getByText('Game not found')).toBeVisible();
+    await page.getByRole('link', { name: 'Back to the lobby' }).click();
+    await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+  });
+
+  test('shows the creator the roster and invite code, and holds Start until enough players join', async () => {
+    const game = mockGame({
+      game: makeGame({ private: true, inviteCode: 'TREATY22' }),
+      players: [me],
+    });
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+
+    await expect.element(page.getByText('Waiting for players · 1/7')).toBeVisible();
+    await expect.element(page.getByText('TREATY22')).toBeVisible();
+    await expect.element(page.getByText('Needs 2 more players')).toBeVisible();
+    expect(page.getByText('Open seat').elements()).toHaveLength(6);
+    await expect.element(page.getByRole('button', { name: 'Start game' })).toBeDisabled();
+    await inRoom(fake, game.id);
+  });
+
+  test('starts the game for the creator once enough players are in', async () => {
+    const others = [makePlayer({ username: 'ana' }), makePlayer({ username: 'jun' })];
+    const game = mockGame({ game: makeGame({ playerCount: 3 }), players: [me, ...others] });
+    worker.use(
+      http.post('/api/games/:gameId/start', () => {
+        game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
+        return HttpResponse.json(game.detail);
+      }),
+    );
+    const board = mockBoard();
+    await renderGame(game.id);
+
+    await page.getByRole('button', { name: 'Start game' }).click();
+
+    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await board.loaded;
+  });
+
+  test('lets a visitor join a public game, which puts them in the live room', async () => {
+    const game = mockGame({ game: makeGame({ createdByUserId: host.userId }), players: [host] });
+    worker.use(
+      http.post('/api/games/:gameId/join', () => {
+        game.set({
+          game: { ...game.detail.game, playerCount: 2 },
+          players: [host, me],
+        });
+        return HttpResponse.json(game.detail);
+      }),
+    );
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+
+    await expect
+      .element(page.getByRole('button', { name: 'Copy invite link' }))
+      .not.toBeInTheDocument();
+    expect(fake.joins).toEqual([]);
+    await page.getByRole('button', { name: 'Join game' }).click();
+
+    await expect.element(page.getByText('You', { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText('Needs 1 more player before host can start.'))
+      .toBeVisible();
+    await inRoom(fake, game.id);
+  });
+
+  test('refreshes the roster when players change, and opens the board when the game starts', async () => {
+    const game = mockGame({
+      game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
+      players: [host, me],
+    });
+    const board = mockBoard();
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    game.set({
+      game: { ...game.detail.game, playerCount: 3 },
+      players: [host, me, makePlayer({ username: 'kofi' })],
+    });
+    fake.serverEmit('players:changed', { gameId: game.id });
+    await expect.element(page.getByText('kofi')).toBeVisible();
+
+    game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
+    fake.serverEmit('game:started', { gameId: game.id });
+    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await board.loaded;
+  });
+
+  test('sends everyone back to the lobby when the game is cancelled', async () => {
+    const game = mockGame({
+      game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
+      players: [host, me],
+    });
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    fake.serverEmit('game:cancelled', { gameId: game.id });
+
+    await expect.element(page.getByText('This game was cancelled.')).toBeVisible();
+    await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+  });
+
+  test('leaves the game after confirming', async () => {
+    const game = mockGame({
+      game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
+      players: [host, me],
+    });
+    worker.use(
+      http.post('/api/games/:gameId/leave', () => new HttpResponse(null, { status: 204 })),
+    );
+    await renderGame(game.id);
+
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await page.getByRole('button', { name: 'Leave game' }).click();
+
+    await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+  });
+
+  test.each([
+    { kind: 'public', shownMidLeave: 'Join game' },
+    { kind: 'private', shownMidLeave: 'Game not found' },
+  ])(
+    'still goes to the lobby when a refetch sees the $kind seat gone before the leave returns',
+    async ({ kind, shownMidLeave }) => {
+      const game = mockGame({
+        game: makeGame({
+          createdByUserId: host.userId,
+          playerCount: 2,
+          private: kind === 'private',
+        }),
+        players: [host, me],
+      });
+      const rendered: { queryClient?: QueryClient } = {};
+      worker.use(
+        http.post('/api/games/:gameId/leave', async () => {
+          if (kind === 'private') {
+            game.remove();
+          } else {
+            game.set({ game: { ...game.detail.game, playerCount: 1 }, players: [host] });
+          }
+          await rendered.queryClient?.refetchQueries({ queryKey: ['games', game.id], exact: true });
+          await expect.element(page.getByText(shownMidLeave)).toBeVisible();
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      rendered.queryClient = (await renderGame(game.id)).queryClient;
+
+      await page.getByRole('button', { name: 'Leave' }).click();
+      await page.getByRole('button', { name: 'Leave game' }).click();
+
+      await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+    },
+  );
+
+  test('reloads the game after a reconnect, and says when reconnecting gives up', async () => {
+    const game = mockGame({ game: makeGame(), players: [me] });
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    fake.dropConnection();
+    game.set({ ...game.detail, game: { ...game.detail.game, name: 'Renamed while offline' } });
+    fake.reconnect();
+    await expect.element(page.getByText('Renamed while offline')).toBeVisible();
+
+    fake.dropConnection();
+    fake.giveUpReconnecting();
+    await expect.element(page.getByText('Lost connection to the game')).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  });
+
+  test('says when the server closes the connection, which the client never retries', async () => {
+    const game = mockGame({ game: makeGame(), players: [me] });
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    fake.closeFromServer();
+
+    await expect.element(page.getByText('Lost connection to the game')).toBeVisible();
+  });
+
+  test('shows the game is gone when it was cancelled while the player was offline', async () => {
+    const game = mockGame({
+      game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
+      players: [host, me],
+    });
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    fake.dropConnection();
+    game.remove();
+    fake.refuseJoins();
+    fake.reconnect();
+
+    await expect.element(page.getByText('Game not found')).toBeVisible();
+  });
+
+  test('cancels for the creator without telling them their own game was cancelled', async () => {
+    const info = vi.spyOn(toast, 'info');
+    onTestFinished(() => info.mockRestore());
+    const game = mockGame({ game: makeGame(), players: [me] });
+    const fake = createFakeSocket();
+    worker.use(
+      http.delete('/api/games/:gameId', () => {
+        // The room hears about it before the creator's request returns.
+        fake.serverEmit('game:cancelled', { gameId: game.id });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await renderGame(game.id, fake.socket);
+
+    await page.getByRole('button', { name: 'Cancel game' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel game' }).click();
+
+    await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+    // The toast itself renders a tick later, so the call is what's checked.
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  test('shows why leaving failed, and clears it when the dialog opens again', async () => {
+    const game = mockGame({
+      game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
+      players: [host, me],
+    });
+    worker.use(
+      http.post('/api/games/:gameId/leave', () =>
+        problemResponse(409, 'This game has already started.'),
+      ),
+    );
+    await renderGame(game.id);
+
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await page.getByRole('button', { name: 'Leave game' }).click();
+    await expect.element(page.getByText('This game has already started.')).toBeVisible();
+    await page.getByRole('button', { name: 'Stay' }).click();
+    await page.getByRole('button', { name: 'Leave' }).click();
+
+    await expect.element(page.getByRole('button', { name: 'Leave game' })).toBeVisible();
+    await expect.element(page.getByText('This game has already started.')).not.toBeInTheDocument();
+  });
+
+  test('removes every socket listener when the page goes away', async () => {
+    const game = mockGame({ game: makeGame(), players: [me] });
+    const fake = createFakeSocket();
+    const { result } = await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+    expect(fake.listenerCount()).toBeGreaterThan(0);
+
+    await result.unmount();
+
+    expect(fake.listenerCount()).toBe(0);
+  });
+});
+
+/** Socket events only reach a page that has joined the game's room. */
+async function inRoom(fake: ReturnType<typeof createFakeSocket>, gameId: string) {
+  await expect.poll(() => fake.joins).toContain(gameId);
+}
+
+function renderGame(gameId: string, socket = createFakeSocket().socket) {
+  return renderWithProviders(<GamePage />, { route: `/game/${gameId}`, path: '/game/:id', socket });
+}
+
+/** Serves GET /api/games/:id from state a test can change, as the server would after an event. */
+function mockGame(initial: GameDetail) {
+  let detail = initial;
+  let gone = false;
+  let gameServed = () => {};
+  const firstGameServed = new Promise<void>((resolve) => (gameServed = resolve));
+  worker.use(
+    // After the game, as on a slow CI runner.
+    http.get('/api/auth/me', async () => {
+      await firstGameServed;
+      await new Promise((resolve) => setTimeout(resolve, SESSION_LAG_MS));
+      return HttpResponse.json(testUser);
+    }),
+    http.get('/api/games/:gameId', () => {
+      gameServed();
+      return gone ? problemResponse(404, 'Game not found.') : HttpResponse.json(detail);
+    }),
+  );
+  return {
+    id: initial.game.id,
+    get detail() {
+      return detail;
+    },
+    set(next: GameDetail) {
+      detail = next;
+    },
+    remove() {
+      gone = true;
+    },
+  };
+}
+
+/** Serves what the board asks for once it mounts; `loaded` settles when it has asked for both. */
+function mockBoard() {
+  let playersServed = () => {};
+  let messagesServed = () => {};
+  const loaded = Promise.all([
+    new Promise<void>((resolve) => (playersServed = resolve)),
+    new Promise<void>((resolve) => (messagesServed = resolve)),
+  ]);
+  worker.use(
+    http.get('/api/games/:gameId/players', () => {
+      playersServed();
+      return HttpResponse.json({ players: [] });
+    }),
+    http.get('/api/games/:gameId/messages', () => {
+      messagesServed();
+      return HttpResponse.json({ messages: [] });
+    }),
+  );
+  return { loaded };
+}
