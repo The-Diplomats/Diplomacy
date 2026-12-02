@@ -31,6 +31,13 @@ Game:
       type: integer
       enum:
         - 7
+    minPlayers:
+      description: >-
+        Players needed before the creator can start the game; AI powers fill the empty seats. Set when the game is
+        created.
+      type: integer
+      minimum: 1
+      maximum: 7
     createdAt:
       type: string
       format: date-time
@@ -50,6 +57,7 @@ Game:
     - createdByUserId
     - playerCount
     - maxPlayers
+    - minPlayers
     - createdAt
     - private
     - currentPhase

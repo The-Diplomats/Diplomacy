@@ -36,6 +36,7 @@ describe('POST /games', () => {
       createdByUserId: userId,
       playerCount: 1,
       maxPlayers: 7,
+      minPlayers: 3,
       private: false,
       currentPhase: null,
     });

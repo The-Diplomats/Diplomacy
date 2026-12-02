@@ -1,5 +1,5 @@
 import type { GameDetail, GameList } from '@diplomacy/contracts';
-import { type DbClient, phases } from '@diplomacy/db';
+import { type DbClient, games, phases } from '@diplomacy/db';
 import { POWERS } from '@diplomacy/game-types';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -165,6 +165,19 @@ describe('POST /games/:gameId/start', () => {
     const early = await client.post(`/games/${game.id}/start`);
     expect(early.status).toBe(409);
     expect(early.body.detail).toMatch(/At least 3 players/);
+  });
+
+  test('reports the players a start needs, the same count start enforces', async () => {
+    const { client } = await signedInUser();
+    const game = await createGame(client);
+    expect(game.minPlayers).toBe(3);
+
+    await db.update(games).set({ maxAiPowers: 5 }).where(eq(games.id, game.id));
+    const detail = (await client.get(`/games/${game.id}`)).body as GameDetail;
+    expect(detail.game.minPlayers).toBe(2);
+    expect((await client.post(`/games/${game.id}/start`)).status).toBe(409);
+    await joinedBy(game.id, 1);
+    expect((await client.post(`/games/${game.id}/start`)).status).toBe(200);
   });
 
   test('fills empty seats with AI, assigns every power once, and opens Spring 1901', async () => {

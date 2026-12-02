@@ -1,6 +1,6 @@
 import type { Game as GameBody, GameDetail, PhaseSummary } from '@diplomacy/contracts';
 
-import { MAX_PLAYERS } from '../../../games/start.js';
+import { MAX_PLAYERS, minimumHumans } from '../../../games/start.js';
 import type { Game } from '../../../repositories/games.js';
 import type { Phase } from '../../../repositories/phases.js';
 import { db } from '../../../services/db.js';
@@ -19,6 +19,7 @@ export function toGame(
     createdByUserId: game.createdByUserId,
     playerCount,
     maxPlayers: MAX_PLAYERS,
+    minPlayers: minimumHumans(game),
     createdAt: game.createdAt.toISOString(),
     private: game.isPrivate,
     // Only seated players may share a private game's code.
