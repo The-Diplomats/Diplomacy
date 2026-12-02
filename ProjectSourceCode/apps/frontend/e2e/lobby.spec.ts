@@ -1,19 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-import { apiUrl, credentials } from './env';
+import { apiUrl, signIn } from './env';
 
 test(
   'creates a private game, finds it under my games, then cancels it',
   { tag: '@smoke' },
   async ({ page }) => {
-    const { identifier, password } = credentials();
     const name = `E2E lobby ${Date.now()}`;
-
-    await page.goto('/auth/login');
-    await page.getByLabel('Email or username').fill(identifier);
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Games' })).toBeVisible();
+    await signIn(page);
 
     await page.getByRole('button', { name: 'New game' }).first().click();
     await page.getByLabel('Name').fill(name);

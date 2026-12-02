@@ -132,8 +132,10 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.
   Show failures with `problemMessage(error)`, which prefers the server's ProblemDetails `detail`.
 - **E2E specs live in `e2e/`** (Playwright Test, `*.spec.ts`) and run against a real stack, never MSW. Sign in through
-  the UI or API with the seeded `e2e-auth` user; build heavier world state with a backend scenario. Tag a spec `@smoke`
-  only if it is safe against prod: anything it creates, it deletes before it ends (create, assert, delete).
+  the UI or API with the seeded `e2e-auth` user (`signIn` in `e2e/env.ts`); specs that need someone else's game use its
+  second player, `hostCredentials()`, which prod doesn't have, so those specs can't be `@smoke`; build heavier world
+  state with a backend scenario. Tag a spec `@smoke` only if it is safe against prod: anything it creates, it deletes
+  before it ends (create, assert, delete).
 
 ## What not to do
 
