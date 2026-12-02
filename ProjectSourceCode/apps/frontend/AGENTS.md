@@ -110,10 +110,10 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 ## Routing
 
 - **React Router v7.** Routes declared in `App.tsx`.
-- **Each page is its own chunk.** Declare a new page with `lazyPage` in `App.tsx` and add it to `PAGES`, which preloads
-  them all after the first paint. Plain `lazy` suspends on every first render, which flashes the page loader when a page
-  opens outside a navigation (e.g. after `AuthGate` loads the session). `MapBackdrop` stays outside the `<Suspense>`, so
-  it never remounts.
+- **Each page is its own chunk.** Declare a new page with `lazyPage` in `src/pages.ts`, add it to the list in
+  `preloadPages()` (run after the first paint), and route to it in `App.tsx`. Plain `lazy` suspends on every first
+  render, which flashes the page loader when a page opens outside a navigation (e.g. after `AuthGate` loads the
+  session). `MapBackdrop` stays outside the `<Suspense>`, so it never remounts.
 - **Nested routes** are fine; prefer them over flat `/foo-bar` paths when the UI is nested.
 - **Navigate programmatically with `useNavigate()` + `onClick`** — **don't** use `<Button asChild>` to wrap a `<Link>`.
   (shadcn-Base-UI constraint: no `asChild` on triggers. Buttons that navigate should take an
