@@ -1,7 +1,6 @@
 import { Crown } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import mapThumbnail from '../../../../maps/classical.svg?url';
 import {
   AustriaFlag,
   EnglandFlag,
@@ -11,6 +10,7 @@ import {
   RussiaFlag,
   TurkeyFlag,
 } from '../../../assets';
+import mapThumbnail from '../../../assets/map-thumbnail.webp';
 import { type Power, POWER_COLORS } from '../../map/powers';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;

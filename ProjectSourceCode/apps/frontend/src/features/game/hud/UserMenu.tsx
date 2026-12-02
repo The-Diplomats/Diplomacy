@@ -23,7 +23,12 @@ export function UserMenu() {
   const userName = user ? (user.email.split('@')[0] ?? user.email) : 'Guest';
   const initial = userName.charAt(0).toUpperCase();
 
-  const signOut = () => logout.mutate(undefined, { onSettled: () => navigate('/login') });
+  // Leave first: ending the session on a protected page makes AuthGate send the next person who
+  // signs in back to this account's page.
+  function signOut() {
+    navigate('/auth/login', { replace: true });
+    logout.mutate();
+  }
 
   return (
     <div className="pointer-events-auto">
