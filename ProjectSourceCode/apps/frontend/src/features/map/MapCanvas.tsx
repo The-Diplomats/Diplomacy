@@ -1,6 +1,7 @@
 import type { BoardState } from '@diplomacy/contracts';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 
+import { ErrorBoundary } from '../../components/ErrorBoundary.tsx';
 import { BoardEdges } from './BoardEdges.tsx';
 import {
   DRAG_THRESHOLD_PX,
@@ -16,7 +17,6 @@ import { FlatPieces } from './layers/FlatPieces.tsx';
 import { MapBoard } from './MapBoard.tsx';
 import { MapProvider } from './MapContext.tsx';
 import { piecePositions } from './positions.ts';
-import { SceneBoundary } from './SceneBoundary.tsx';
 import { useMapData } from './useMapData.ts';
 import { supportsWebGL } from './webgl.ts';
 
@@ -145,7 +145,9 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
       {board && showScene && (
         // Screen-sized and centred on the board, so tilted pieces can reach past its box like the map.
         <div className="pointer-events-none absolute top-1/2 left-1/2 h-screen w-screen -translate-x-1/2 -translate-y-1/2">
-          <SceneBoundary
+          {/* The 3D pieces are optional: if their chunk, models or renderer fail, flat ones take over. */}
+          <ErrorBoundary
+            fallback={null}
             onError={() => {
               setSceneFailed(true);
               void import('./three/models.ts').then(
@@ -163,7 +165,7 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
                 planeRef={planeRef}
               />
             </Suspense>
-          </SceneBoundary>
+          </ErrorBoundary>
         </div>
       )}
     </>

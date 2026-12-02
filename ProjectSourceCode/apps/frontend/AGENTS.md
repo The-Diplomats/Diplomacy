@@ -110,6 +110,10 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 ## Routing
 
 - **React Router v7.** Routes declared in `App.tsx`.
+- **Each page is its own chunk.** Declare a new page with `lazyPage` in `App.tsx` and add it to `PAGES`, which preloads
+  them all after the first paint. Plain `lazy` suspends on every first render, which flashes the page loader when a page
+  opens outside a navigation (e.g. after `AuthGate` loads the session). `MapBackdrop` stays outside the `<Suspense>`, so
+  it never remounts.
 - **Nested routes** are fine; prefer them over flat `/foo-bar` paths when the UI is nested.
 - **Navigate programmatically with `useNavigate()` + `onClick`** — **don't** use `<Button asChild>` to wrap a `<Link>`.
   (shadcn-Base-UI constraint: no `asChild` on triggers. Buttons that navigate should take an
@@ -134,6 +138,8 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **CSS variables for theme tokens** come from `index.css`. Don't hardcode colors — use `text-foreground`, `bg-card`,
   etc.
 - **`<Themed>` wrapper** applies the app's color + font context. Feature-root components opt into it.
+- **Large SVGs load as images** (`?url`), not `?react` components, which bundle them as JavaScript. Flags come from
+  `FLAG_URL` in `assets/flags.ts`.
 
 ## Comments + naming
 

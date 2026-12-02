@@ -1,30 +1,12 @@
 import { ArrowRight, Hand, HandMetal, Ship, X } from 'lucide-react';
 
-import {
-  AustriaFlag,
-  EnglandFlag,
-  FranceFlag,
-  GermanyFlag,
-  ItalyFlag,
-  RussiaFlag,
-  TurkeyFlag,
-} from '../../../assets';
+import { FLAG_URL } from '../../../assets/flags';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import { Separator } from '../../../components/ui/separator';
 import { type Power, POWER_COLORS, PROVINCE_OWNERS } from '../../map/powers';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
-
-const POWER_FLAG: Record<PlayablePower, React.FC<React.SVGProps<SVGSVGElement>>> = {
-  england: EnglandFlag,
-  france: FranceFlag,
-  germany: GermanyFlag,
-  italy: ItalyFlag,
-  austria: AustriaFlag,
-  russia: RussiaFlag,
-  turkey: TurkeyFlag,
-};
 
 const POWER_LABELS: Record<PlayablePower, string> = {
   england: 'England',
@@ -46,7 +28,7 @@ type Props = {
 export function ProvincePopover({ provinceId, x, y, onClose }: Props) {
   const owner = PROVINCE_OWNERS[provinceId] ?? 'neutral';
   const playable = owner !== 'neutral' && owner !== 'water' ? (owner as PlayablePower) : null;
-  const Flag = playable ? POWER_FLAG[playable] : null;
+  const flag = playable ? FLAG_URL[playable] : null;
   const ownerColor = playable ? POWER_COLORS[playable].fill : null;
   const ownerLabel = playable ? POWER_LABELS[playable] : 'Neutral';
 
@@ -64,8 +46,13 @@ export function ProvincePopover({ provinceId, x, y, onClose }: Props) {
           style={ownerColor ? { backgroundColor: `${ownerColor}20` } : undefined}
         >
           <div className="flex items-center gap-3">
-            {Flag ? (
-              <Flag className="h-10 w-10 shrink-0 rounded ring-1 ring-border shadow-sm" />
+            {flag ? (
+              <img
+                src={flag}
+                alt=""
+                draggable={false}
+                className="h-10 w-10 shrink-0 rounded ring-1 ring-border shadow-sm"
+              />
             ) : (
               <div className="h-10 w-10 shrink-0 rounded bg-muted ring-1 ring-border" />
             )}

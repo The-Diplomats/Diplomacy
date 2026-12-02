@@ -77,7 +77,7 @@ describe('GamePage', () => {
 
     await page.getByRole('button', { name: 'Start game' }).click();
 
-    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await board.loaded;
   });
 
@@ -127,7 +127,7 @@ describe('GamePage', () => {
 
     game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
     fake.serverEmit('game:started', { gameId: game.id });
-    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await board.loaded;
   });
 
@@ -141,6 +141,9 @@ describe('GamePage', () => {
     await board.loaded;
     // Hidden while the piece models load, when it couldn't block anything.
     await expect.poll(() => document.querySelector('canvas')?.checkVisibility()).toBe(true);
+    await expect
+      .element(page.getByRole('status', { name: 'Loading the board' }))
+      .not.toBeInTheDocument();
 
     const province = document.getElementById('par')!.getBoundingClientRect();
     const hit = document.elementFromPoint(

@@ -1,29 +1,11 @@
 import { Crown } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import {
-  AustriaFlag,
-  EnglandFlag,
-  FranceFlag,
-  GermanyFlag,
-  ItalyFlag,
-  RussiaFlag,
-  TurkeyFlag,
-} from '../../../assets';
+import { FLAG_URL } from '../../../assets/flags';
 import mapThumbnail from '../../../assets/map-thumbnail.webp';
 import { type Power, POWER_COLORS } from '../../map/powers';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
-
-const POWER_FLAG: Record<PlayablePower, React.FC<React.SVGProps<SVGSVGElement>>> = {
-  england: EnglandFlag,
-  france: FranceFlag,
-  germany: GermanyFlag,
-  italy: ItalyFlag,
-  austria: AustriaFlag,
-  russia: RussiaFlag,
-  turkey: TurkeyFlag,
-};
 
 const POWERS: Array<{ id: PlayablePower; label: string }> = [
   { id: 'england', label: 'England' },
@@ -140,7 +122,6 @@ export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = f
       >
         {POWERS.map((power) => {
           const active = activePower === power.id;
-          const Flag = POWER_FLAG[power.id];
           return (
             <button
               key={power.id}
@@ -152,13 +133,15 @@ export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = f
               aria-label={power.label}
               aria-pressed={active}
             >
-              <Flag
+              <img
+                src={FLAG_URL[power.id]}
+                alt=""
+                draggable={false}
                 className={`rounded shadow-sm ring-1 transition ${c.swatch} ${
                   active
                     ? 'ring-2 ring-foreground'
                     : 'ring-border group-hover:ring-2 group-hover:ring-foreground'
                 }`}
-                aria-hidden
               />
               <span className={`${c.label} font-medium text-card-foreground`}>{power.label}</span>
             </button>
