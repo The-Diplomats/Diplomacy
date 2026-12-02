@@ -83,6 +83,15 @@ export function useLiveGameMessages(gameId: string): void {
       }
     });
 
+    socket.on('players:changed', () => {
+      void queryClient.invalidateQueries({ queryKey: gamePlayersQueryKey(gameId) });
+      void queryClient.invalidateQueries({ queryKey: gameMessagesQueryKey(gameId) });
+    });
+
+    socket.on('game:started', () => {
+      void queryClient.invalidateQueries({ queryKey: gamePlayersQueryKey(gameId) });
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -108,6 +117,16 @@ export function useDmThread(gameId: string, participantId: string | null) {
     queryFn: ({ signal }) => getDmThread(gameId, participantId ?? '', signal),
     enabled: participantId !== null,
   });
+}
+
+export function useLatestMessage(
+  gameId: string,
+  participantId: string | null,
+): Message | undefined {
+  const publicThread = useGameMessages(gameId);
+  const dmThread = useDmThread(gameId, participantId);
+  const messages = participantId === null ? publicThread.data : dmThread.data;
+  return messages?.at(-1);
 }
 
 export function useSendDm(gameId: string) {
