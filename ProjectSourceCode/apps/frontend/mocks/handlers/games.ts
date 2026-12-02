@@ -131,6 +131,71 @@ export const gamesHandlers = [
     }
     return takeSeat(entry, user.id, user.username);
   }),
+
+  http.post('/api/games/:gameId/start', ({ params }) => {
+    const user = currentMockUser();
+    if (!user) {
+      return problem(401, 'Unauthorized', 'Not logged in.');
+    }
+    const entry = games.find((candidate) => candidate.game.id === params.gameId);
+    if (!entry || !isSeated(entry, user.id)) {
+      return problem(404, 'Not Found', 'Game not found.');
+    }
+    if (entry.game.createdByUserId !== user.id) {
+      return problem(403, 'Forbidden', 'Only the player who created the game can start it.');
+    }
+    if (entry.game.status !== 'forming') {
+      return problem(409, 'Conflict', 'This game has already started.');
+    }
+    if (entry.players.length < MIN_PLAYERS) {
+      return problem(
+        409,
+        'Conflict',
+        `At least ${MIN_PLAYERS} players must join before the game can start.`,
+      );
+    }
+    start(entry);
+    return HttpResponse.json(toDetail(entry, user.id));
+  }),
+
+  http.post('/api/games/:gameId/leave', ({ params }) => {
+    const user = currentMockUser();
+    if (!user) {
+      return problem(401, 'Unauthorized', 'Not logged in.');
+    }
+    const entry = games.find((candidate) => candidate.game.id === params.gameId);
+    if (!entry || !isSeated(entry, user.id)) {
+      return problem(404, 'Not Found', 'Game not found.');
+    }
+    if (entry.game.status !== 'forming') {
+      return problem(409, 'Conflict', 'This game has already started.');
+    }
+    if (entry.game.createdByUserId === user.id) {
+      return problem(403, 'Forbidden', 'The creator cannot leave the game. Cancel it instead.');
+    }
+    entry.players = entry.players.filter((player) => player.userId !== user.id);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.delete('/api/games/:gameId', ({ params }) => {
+    const user = currentMockUser();
+    if (!user) {
+      return problem(401, 'Unauthorized', 'Not logged in.');
+    }
+    const index = games.findIndex((candidate) => candidate.game.id === params.gameId);
+    const entry = games[index];
+    if (!entry || !isSeated(entry, user.id)) {
+      return problem(404, 'Not Found', 'Game not found.');
+    }
+    if (entry.game.createdByUserId !== user.id) {
+      return problem(403, 'Forbidden', 'Only the player who created the game can cancel it.');
+    }
+    if (entry.game.status !== 'forming') {
+      return problem(409, 'Conflict', 'This game has already started.');
+    }
+    games.splice(index, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
 ];
 
 function takeSeat(entry: MockGame, userId: string, username: string) {
@@ -148,6 +213,9 @@ function takeSeat(entry: MockGame, userId: string, username: string) {
 }
 
 function start(entry: MockGame): void {
+  while (entry.players.length < MAX_PLAYERS) {
+    entry.players.push(aiSeat());
+  }
   entry.players.forEach((player, index) => {
     player.power = POWERS[index] ?? null;
   });
@@ -175,6 +243,18 @@ function toDetail(entry: MockGame, viewerId: string): GameDetail {
 
 function isSeated(entry: MockGame, userId: string): boolean {
   return entry.players.some((player) => player.userId === userId);
+}
+
+function aiSeat(): Player {
+  return {
+    id: crypto.randomUUID(),
+    userId: null,
+    username: null,
+    power: null,
+    isAi: true,
+    afkCounter: 0,
+    locked: false,
+  };
 }
 
 function seat(userId: string, username: string): Player {

@@ -1,7 +1,8 @@
 import type { Message, Player } from '@diplomacy/contracts';
 
 import { POWER_COLORS } from '../../map/powers';
-import { conversationKey, useLatestMessages } from '../useChat';
+import { useLatestMessages } from '../chat/latest';
+import { conversationKey } from '../chat/unread';
 
 type Conversation = {
   participantId: string | null;

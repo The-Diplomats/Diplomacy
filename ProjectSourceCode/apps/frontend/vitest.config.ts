@@ -10,6 +10,7 @@ export default mergeConfig(
     // loads React twice and fails whatever test was running.
     optimizeDeps: {
       include: [
+        '@base-ui/react/popover',
         '@tanstack/react-query',
         'msw/browser',
         'next-themes',
@@ -17,6 +18,7 @@ export default mergeConfig(
         'react-dom',
         'react-dom/client',
         'react-router',
+        'socket.io-client',
         'sonner',
         'vitest-browser-react',
       ],

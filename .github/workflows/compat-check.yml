@@ -78,7 +78,7 @@ jobs:
         id: oasdiff
         if: steps.filter.outputs.contracts == 'true'
         continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@0546e2ebdc9d3589d594cfcef445c61ca02cabf1 # v0.2.0
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
         with:
           base: .oasdiff/base.bundled.yaml
           revision: .oasdiff/head.bundled.yaml

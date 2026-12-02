@@ -1,14 +1,35 @@
 import {
+  deleteGame as deleteGameRequest,
+  type GameDetail,
+  getGameById as getGameByIdRequest,
   getGameDmMessages as getGameDmMessagesRequest,
   getGameMessages as getGameMessagesRequest,
   getGamePlayers as getGamePlayersRequest,
   type Message,
   type Player,
   postGameDmMessage as postGameDmMessageRequest,
+  postGameLeave as postGameLeaveRequest,
   postGameMessage as postGameMessageRequest,
+  postGameStart as postGameStartRequest,
 } from '@diplomacy/contracts';
 
 import { apiClient } from '../../api/client';
+
+export function getGame(gameId: string, signal?: AbortSignal): Promise<GameDetail> {
+  return getGameByIdRequest(gameId, { client: apiClient, signal });
+}
+
+export function startGame(gameId: string): Promise<GameDetail> {
+  return postGameStartRequest(gameId, { client: apiClient });
+}
+
+export async function leaveGame(gameId: string): Promise<void> {
+  await postGameLeaveRequest(gameId, { client: apiClient });
+}
+
+export async function cancelGame(gameId: string): Promise<void> {
+  await deleteGameRequest(gameId, { client: apiClient });
+}
 
 export async function getGameMessages(gameId: string, signal?: AbortSignal): Promise<Message[]> {
   const response = await getGameMessagesRequest(gameId, { client: apiClient, signal });
