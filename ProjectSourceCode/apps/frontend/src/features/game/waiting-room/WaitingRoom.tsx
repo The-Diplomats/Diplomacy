@@ -22,7 +22,7 @@ export function WaitingRoom({ detail, seated, viewerId }: Props) {
 
   return (
     <Themed className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center p-4">
-      <Card className="pointer-events-auto flex w-full max-w-md flex-col gap-4 bg-card/95 p-6 shadow-xl backdrop-blur-sm">
+      <Card className="pointer-events-auto flex max-h-full w-full max-w-md flex-col gap-4 overflow-auto bg-card/95 p-6 shadow-xl backdrop-blur-sm">
         <Link
           to="/lobby"
           className="inline-flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"

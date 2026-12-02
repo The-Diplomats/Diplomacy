@@ -1,6 +1,7 @@
 import type { GameDetail } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, test } from 'vitest';
+import { toast } from 'sonner';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 
 import { createFakeSocket } from '../../test/fake-socket';
@@ -12,6 +13,25 @@ const me = makePlayer({ userId: testUser.id, username: testUser.username });
 const host = makePlayer({ username: 'host' });
 
 describe('GamePage', () => {
+  test('fits the waiting room on a short phone screen, scrolling inside the card', async () => {
+    await page.viewport(375, 560);
+    try {
+      const game = mockGame({
+        game: makeGame({ private: true, inviteCode: 'TREATY22' }),
+        players: [me],
+      });
+      await renderGame(game.id);
+      await expect.element(page.getByText('TREATY22')).toBeVisible();
+
+      const card = page.getByRole('heading', { level: 1 }).element().closest('[data-slot="card"]');
+      const box = card?.getBoundingClientRect();
+      expect(box?.top).toBeGreaterThanOrEqual(0);
+      expect(box?.bottom).toBeLessThanOrEqual(window.innerHeight);
+    } finally {
+      await page.viewport(1920, 1080);
+    }
+  });
+
   test('says when a game is gone or not open to the player', async () => {
     worker.use(
       signedIn(),
@@ -185,6 +205,8 @@ describe('GamePage', () => {
   });
 
   test('cancels for the creator without telling them their own game was cancelled', async () => {
+    const info = vi.spyOn(toast, 'info');
+    onTestFinished(() => info.mockRestore());
     const game = mockGame({ game: makeGame(), players: [me] });
     const fake = createFakeSocket();
     worker.use(
@@ -200,8 +222,8 @@ describe('GamePage', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel game' }).click();
 
     await expect.element(page.getByText('Now at /lobby')).toBeVisible();
-    // Once, not polled: a poll would wait out a wrongly shown toast.
-    expect(page.getByText('This game was cancelled.').elements()).toHaveLength(0);
+    // The toast itself renders a tick later, so the call is what's checked.
+    expect(info).not.toHaveBeenCalled();
   });
 
   test('shows why leaving failed, and clears it when the dialog opens again', async () => {

@@ -8,6 +8,7 @@ import { Toaster } from './components/ui/sonner.tsx';
 import { AuthGate } from './features/auth/AuthGate.tsx';
 import { AuthPanel } from './features/auth/AuthPanel.tsx';
 import { GamePage } from './features/game/GamePage.tsx';
+import { JoinGameLinkPage } from './features/game/JoinGameLinkPage.tsx';
 import { JoinLinkPage } from './features/lobby/JoinLinkPage.tsx';
 import { LobbyPage } from './features/lobby/LobbyPage.tsx';
 import { reportIfUnavailable } from './features/maintenance/maintenance.ts';
@@ -68,6 +69,14 @@ export function App() {
               element={
                 <AuthGate>
                   <GamePage />
+                </AuthGate>
+              }
+            />
+            <Route
+              path="/game/:id/join"
+              element={
+                <AuthGate>
+                  <JoinGameLinkPage />
                 </AuthGate>
               }
             />

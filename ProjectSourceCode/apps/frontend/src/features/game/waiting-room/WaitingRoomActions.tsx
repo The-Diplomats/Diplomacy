@@ -1,5 +1,6 @@
 import type { GameDetail } from '@diplomacy/contracts';
 import { useId } from 'react';
+import { useNavigate } from 'react-router';
 
 import { problemMessage } from '../../../api/errors';
 import { Button } from '../../../components/ui/button';
@@ -54,6 +55,7 @@ function JoinAction({ gameId }: { gameId: string }) {
 function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) {
   const start = useStartGame(gameId);
   const cancel = useCancelGame(gameId);
+  const backToLobby = useBackToLobby();
   const hintId = useId();
   return (
     <div className="flex flex-col gap-2">
@@ -71,7 +73,7 @@ function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) 
           dismissLabel="Keep game"
           pending={cancel.isPending}
           error={cancel.error}
-          onConfirm={() => cancel.mutate()}
+          onConfirm={() => cancel.mutate(undefined, { onSuccess: backToLobby })}
           onReset={cancel.reset}
         />
         <div className="flex items-center gap-3">
@@ -93,6 +95,7 @@ function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) 
 
 function LeaveAction({ gameId }: { gameId: string }) {
   const leave = useLeaveGame(gameId);
+  const backToLobby = useBackToLobby();
   return (
     <ConfirmButton
       label="Leave"
@@ -102,10 +105,16 @@ function LeaveAction({ gameId }: { gameId: string }) {
       dismissLabel="Stay"
       pending={leave.isPending}
       error={leave.error}
-      onConfirm={() => leave.mutate()}
+      onConfirm={() => leave.mutate(undefined, { onSuccess: backToLobby })}
       onReset={leave.reset}
     />
   );
+}
+
+// Given to `mutate`, so it only runs while this page is up; once it's gone, the player is elsewhere.
+function useBackToLobby() {
+  const navigate = useNavigate();
+  return () => navigate('/lobby', { replace: true });
 }
 
 function morePlayers(count: number): string {

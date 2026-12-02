@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui/button';
 export function InviteBox({ game }: { game: Game }) {
   const link = game.inviteCode
     ? `${window.location.origin}/join/${game.inviteCode}`
-    : `${window.location.origin}/game/${game.id}`;
+    : `${window.location.origin}/game/${game.id}/join`;
 
   async function copyLink() {
     try {
