@@ -5,8 +5,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 
 import { worker } from './msw';
 
-// MSW's "error" strategy only fails the request, which the app may handle as a normal error, so
-// the test itself fails here.
+// MSW's "error" strategy only fails the request, and the app may handle that like any other error.
 const unhandledApiRequests: string[] = [];
 
 beforeAll(async () => {

@@ -83,6 +83,11 @@ pnpm -r <script>                        # every workspace
   non-obvious: a hidden constraint, a workaround, a bug reference.
 - **No "this file does X" headers**, no "added for the Y flow" comments, no re-stating what the code does. Those belong
   in the PR description and rot fast.
+- **Common slop to cut:** a comment that repeats the function or variable name in a sentence; one that narrates the next
+  line ("refetch the lists", "fails the test here"); one listing cases the code already spells out; a second sentence
+  when the first one carried the why; a comment left behind after the code it described changed.
+- **Before handing over a change, reread every comment you added.** If deleting it loses nothing a reader couldn't get
+  from the code in a few seconds, delete it. One short line is the norm; more needs a reason.
 - **No forward-looking narrative in READMEs.** Document what exists now, not plans or chat-tone future tense.
 
 ## Formatting

@@ -1,5 +1,10 @@
 import type { CreateGameRequest, Game } from '@diplomacy/contracts';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { problemMessage } from '../../api/errors';
@@ -26,29 +31,24 @@ export function useGameList(scope: LobbyScope, state: LobbyState) {
   });
 }
 
-// Lists refetch in the background: returning the promise would make the mutation, and the
-// navigation after it, wait for every loaded page of a list the player is leaving.
 export function useCreateGame() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateGameRequest) => createGame(body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
-    },
+    onSuccess: () => markListsStale(queryClient),
   });
 }
 
-// A failed join (full, started, cancelled) also means the list on screen is out of date. That
-// refetch can remove the card that asked, so the hook reports the failure, not the card.
+// The refetch after a failed join can remove the card that asked, so the hook reports the
+// failure, not the card.
 export function useJoinGame() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (game: Game) => joinGame(game.id),
+    onSuccess: () => markListsStale(queryClient),
     onError: (error, game) => {
       toast.error(`Couldn't join ${game.name}`, { description: problemMessage(error) });
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
+      refetchShownLists(queryClient);
     },
   });
 }
@@ -57,8 +57,18 @@ export function useJoinGameByCode() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (inviteCode: string) => joinGameByCode(inviteCode),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
-    },
+    onSuccess: () => markListsStale(queryClient),
+    onError: () => refetchShownLists(queryClient),
   });
+}
+
+// After a create or join the player is off to the game, so the lists refetch when the lobby
+// mounts again rather than now.
+function markListsStale(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey, refetchType: 'none' });
+}
+
+// Not awaited, so the error shows without waiting for every loaded page.
+function refetchShownLists(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
 }
