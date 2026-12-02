@@ -137,11 +137,11 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   store.
 - **Test harness in `src/test/`.** `setup.ts` starts an MSW worker with no handlers and loads `index.css` (so overlays
   and hit-testing behave as in the app); each test adds what it needs with `worker.use(...)`, and unhandled requests
-  fail the test. Each test unmounts when it ends, so nothing it rendered keeps making requests into the next one.
-  `msw.ts` has `signedIn()`, `makeGame()`, `makePlayer()` and `problemResponse()`; `render.tsx`'s
-  `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game socket (a fake
-  from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can assert where a
-  click led.
+  fail the test. Each test unmounts when it ends, waits for the requests it already sent, and dismisses its toasts, so
+  nothing carries into the next test. `msw.ts` has `signedIn()`, `makeGame()`, `makePlayer()` and `problemResponse()`;
+  `render.tsx`'s `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game
+  socket (a fake from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can
+  assert where a click led.
 - **New test-only dependencies go in `optimizeDeps.include`** (`vitest.config.ts`). One Vite only discovers mid-run
   reloads the page, which loads React twice and fails the running test.
 - **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.

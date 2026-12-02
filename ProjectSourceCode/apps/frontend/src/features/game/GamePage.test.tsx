@@ -48,13 +48,14 @@ describe('GamePage', () => {
         game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
         return HttpResponse.json(game.detail);
       }),
-      ...boardHandlers(),
     );
+    const board = mockBoard();
     await renderGame(game.id);
 
     await page.getByRole('button', { name: 'Start game' }).click();
 
     await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await board.loaded;
   });
 
   test('lets a visitor join a public game, which puts them in the live room', async () => {
@@ -89,7 +90,7 @@ describe('GamePage', () => {
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
       players: [host, me],
     });
-    worker.use(...boardHandlers());
+    const board = mockBoard();
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
     await expect.element(page.getByText('Waiting for players · 2/7')).toBeVisible();
@@ -104,6 +105,7 @@ describe('GamePage', () => {
     game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
     fake.serverEmit('game:started', { gameId: game.id });
     await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await board.loaded;
   });
 
   test('sends everyone back to the lobby when the game is cancelled', async () => {
@@ -198,7 +200,8 @@ describe('GamePage', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel game' }).click();
 
     await expect.element(page.getByText('Now at /lobby')).toBeVisible();
-    await expect.element(page.getByText('This game was cancelled.')).not.toBeInTheDocument();
+    // Once, not polled: a poll would wait out a wrongly shown toast.
+    expect(page.getByText('This game was cancelled.').elements()).toHaveLength(0);
   });
 
   test('shows why leaving failed, and clears it when the dialog opens again', async () => {
@@ -264,10 +267,23 @@ function mockGame(initial: GameDetail) {
   };
 }
 
-// What the board asks for once it mounts.
-function boardHandlers() {
-  return [
-    http.get('/api/games/:gameId/players', () => HttpResponse.json({ players: [] })),
-    http.get('/api/games/:gameId/messages', () => HttpResponse.json({ messages: [] })),
-  ];
+/** Serves what the board asks for once it mounts; `loaded` settles when it has asked for both. */
+function mockBoard() {
+  let playersServed = () => {};
+  let messagesServed = () => {};
+  const loaded = Promise.all([
+    new Promise<void>((resolve) => (playersServed = resolve)),
+    new Promise<void>((resolve) => (messagesServed = resolve)),
+  ]);
+  worker.use(
+    http.get('/api/games/:gameId/players', () => {
+      playersServed();
+      return HttpResponse.json({ players: [] });
+    }),
+    http.get('/api/games/:gameId/messages', () => {
+      messagesServed();
+      return HttpResponse.json({ messages: [] });
+    }),
+  );
+  return { loaded };
 }
