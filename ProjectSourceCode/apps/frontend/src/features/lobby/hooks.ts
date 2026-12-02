@@ -39,8 +39,6 @@ export function useCreateGame() {
   });
 }
 
-// The refetch after a failed join can remove the card that asked, so the hook reports the
-// failure, not the card.
 export function useJoinGame() {
   const queryClient = useQueryClient();
   return useMutation({

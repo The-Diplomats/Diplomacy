@@ -1,7 +1,7 @@
 import type { Game } from '@diplomacy/contracts';
 import { Lock, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 
 import mapThumbnail from '../../assets/map-thumbnail.webp';
 import { Badge } from '../../components/ui/badge';
@@ -9,7 +9,6 @@ import { Button } from '../../components/ui/button';
 import { Card, CardTitle } from '../../components/ui/card';
 import { Separator } from '../../components/ui/separator';
 import { phaseLabel, timeLeft } from '../../lib/phase-format';
-import { useJoinGame } from './hooks';
 
 const STATUS_LABEL: Record<Game['status'], string> = {
   forming: 'Waiting for players',
@@ -29,10 +28,11 @@ type Props = {
   game: Game;
   now: number;
   /** Open games aren't the player's yet: the card offers Join instead of linking into the game. */
-  joinable?: boolean;
+  onJoin?: () => void;
+  joinDisabled?: boolean;
 };
 
-export function GameCard({ game, now, joinable = false }: Props) {
+export function GameCard({ game, now, onJoin, joinDisabled = false }: Props) {
   const body = (
     <Card
       size="sm"
@@ -67,13 +67,22 @@ export function GameCard({ game, now, joinable = false }: Props) {
 
         <div className="flex items-center justify-between gap-3">
           <CardFooterText game={game} now={now} />
-          {joinable && <JoinButton game={game} />}
+          {onJoin && (
+            <Button
+              size="sm"
+              aria-label={`Join ${game.name}`}
+              disabled={joinDisabled}
+              onClick={onJoin}
+            >
+              Join
+            </Button>
+          )}
         </div>
       </div>
     </Card>
   );
 
-  if (joinable) {
+  if (onJoin) {
     return body;
   }
   return (
@@ -97,20 +106,5 @@ function CardFooterText({ game, now }: { game: Game; now: number }): ReactNode {
         {timeLeft(game.currentPhase.deadlineAt, now)}
       </span>
     </>
-  );
-}
-
-function JoinButton({ game }: { game: Game }) {
-  const navigate = useNavigate();
-  const join = useJoinGame();
-  return (
-    <Button
-      size="sm"
-      aria-label={`Join ${game.name}`}
-      disabled={join.isPending}
-      onClick={() => join.mutate(game, { onSuccess: () => navigate(`/game/${game.id}`) })}
-    >
-      Join
-    </Button>
   );
 }

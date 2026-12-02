@@ -1,5 +1,6 @@
 import { Users } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 
 import { problemMessage } from '../../api/errors';
 import { Alert, AlertDescription } from '../../components/ui/alert';
@@ -9,7 +10,7 @@ import { Skeleton } from '../../components/ui/skeleton';
 import { MINUTE } from '../../lib/time';
 import { useNow } from '../../lib/use-now';
 import { GameCard } from './GameCard';
-import { type LobbyScope, type LobbyState, useGameList } from './hooks';
+import { type LobbyScope, type LobbyState, useGameList, useJoinGame } from './hooks';
 
 const EMPTY_COPY: Record<LobbyScope | 'ended', { title: string; body: string }> = {
   mine: { title: 'No games yet', body: 'Create a game and invite your diplomats.' },
@@ -26,6 +27,9 @@ type Props = {
 export function GameList({ scope, state, emptyAction }: Props) {
   const list = useGameList(scope, state);
   const now = useNow(MINUTE);
+  const navigate = useNavigate();
+  // Owned here, not by a card: a list refresh can drop a card while its join is still pending.
+  const join = useJoinGame();
 
   if (list.isPending) {
     return (
@@ -51,7 +55,17 @@ export function GameList({ scope, state, emptyAction }: Props) {
   return (
     <div className="flex flex-col gap-4">
       {games.map((game) => (
-        <GameCard key={game.id} game={game} now={now} joinable={scope === 'open'} />
+        <GameCard
+          key={game.id}
+          game={game}
+          now={now}
+          onJoin={
+            scope === 'open'
+              ? () => join.mutate(game, { onSuccess: () => navigate(`/game/${game.id}`) })
+              : undefined
+          }
+          joinDisabled={join.isPending}
+        />
       ))}
       {list.isError && (
         <ListError

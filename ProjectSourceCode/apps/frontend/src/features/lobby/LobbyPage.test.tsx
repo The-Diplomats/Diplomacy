@@ -62,6 +62,31 @@ describe('LobbyPage', () => {
     expect(joined).toBe(open.id);
   });
 
+  test('still opens the game when a refresh drops its card mid-join, one join at a time', async () => {
+    const seated = makeGame({ name: 'Seat Taken' });
+    const other = makeGame({ name: 'Other Table' });
+    const lists = mockLists({ 'open:ongoing:': { games: [seated, other], nextCursor: null } });
+    let answerJoin = () => {};
+    const joinAnswered = new Promise<void>((resolve) => (answerJoin = resolve));
+    worker.use(
+      http.post('/api/games/:gameId/join', async () => {
+        await joinAnswered;
+        return HttpResponse.json({ game: seated, players: [] });
+      }),
+    );
+    const { queryClient } = await renderLobby();
+
+    await page.getByRole('tab', { name: 'Open games' }).click();
+    await page.getByRole('button', { name: 'Join Seat Taken' }).click();
+    await expect.element(page.getByRole('button', { name: 'Join Other Table' })).toBeDisabled();
+    lists.set('open:ongoing:', { games: [other], nextCursor: null });
+    await queryClient.refetchQueries({ queryKey: ['games', 'list'] });
+    await expect.element(page.getByText('Seat Taken')).not.toBeInTheDocument();
+    answerJoin();
+
+    await expect.element(page.getByText(`Game page ${seated.id}`)).toBeVisible();
+  });
+
   test('refreshes the open list when a join fails, and says why', async () => {
     const full = makeGame({ name: 'Packed Table', playerCount: 6 });
     const lists = mockLists({ 'open:ongoing:': { games: [full], nextCursor: null } });
