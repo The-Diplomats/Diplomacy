@@ -567,6 +567,12 @@ ReadinessStatus:
     skipGraceVotes:
       type: integer
       minimum: 0
+    graceEndsAt:
+      description: When the grace window closes and the phase resolves; null outside grace.
+      oneOf:
+        - type: string
+          format: date-time
+        - type: 'null'
   required:
     - affected
     - ready
@@ -574,3 +580,4 @@ ReadinessStatus:
     - affectedCount
     - graceActive
     - skipGraceVotes
+    - graceEndsAt

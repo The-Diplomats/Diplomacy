@@ -7,6 +7,15 @@ GameId:
     type: string
     format: uuid
 
+PhaseId:
+  name: phaseId
+  in: path
+  required: true
+  description: Phase ID, as given by the current phase
+  schema:
+    type: string
+    format: uuid
+
 ParticipantId:
   name: participantId
   in: path

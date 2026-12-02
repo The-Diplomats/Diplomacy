@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { AI_TURN_DEADLINE_BUFFER_MS, aiTurnDelayMs } from './ai-turns.js';
 import {
   GRACE_PERIOD_MS,
+  graceEndsAt,
   liveTrigger,
   phaseDeadlineAt,
   planClockChange,
@@ -12,6 +13,7 @@ import {
 } from './phase-clock.js';
 import {
   aiPowersToAct,
+  readinessCounts,
   type ReadinessRow,
   type ReadinessSeat,
   summarizeReadiness,
@@ -23,7 +25,7 @@ import {
   retryByErrorMs,
 } from './retry.js';
 
-const phase = { id: 'phase-1', gameId: 'game-1', boardState: initialBoard() };
+const phase = { id: 'phase-1', gameId: 'game-1', boardState: initialBoard(), graceEndsAt: null };
 
 const seats: ReadinessSeat[] = [
   { id: 'england', power: 'england', locked: false, isAi: false },
@@ -166,17 +168,28 @@ describe('planClockChange', () => {
 
 describe('triggerDelayMs', () => {
   const now = new Date('2026-11-29T12:00:00Z');
-  const deadline = new Date('2026-11-30T12:00:00Z');
+  const clock = { deadlineAt: new Date('2026-11-30T12:00:00Z'), graceEndsAt: null };
 
   test('re-arms the original deadline instead of restarting it', () => {
-    expect(triggerDelayMs('deadline', deadline, now)).toBe(86_400_000);
-    expect(triggerDelayMs('deadline', new Date('2026-11-29T11:00:00Z'), now)).toBe(0);
+    expect(triggerDelayMs('deadline', clock, now)).toBe(86_400_000);
+    const passed = { ...clock, deadlineAt: new Date('2026-11-29T11:00:00Z') };
+    expect(triggerDelayMs('deadline', passed, now)).toBe(0);
   });
 
-  test('gives grace its fixed window and skip no delay', () => {
-    expect(triggerDelayMs('grace', deadline, now)).toBe(GRACE_PERIOD_MS);
-    expect(triggerDelayMs('immediate', deadline, now)).toBe(0);
+  test('runs grace to its stored end, or a full window when none is stored, and skips at once', () => {
+    const inGrace = { ...clock, graceEndsAt: new Date('2026-11-29T12:00:10Z') };
+    expect(triggerDelayMs('grace', inGrace, now)).toBe(10_000);
+    expect(triggerDelayMs('grace', clock, now)).toBe(GRACE_PERIOD_MS);
+    expect(triggerDelayMs('immediate', clock, now)).toBe(0);
   });
+});
+
+test('graceEndsAt opens a full window, keeps it through a unanimous skip, and clears on leaving', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const open = new Date(now.getTime() + GRACE_PERIOD_MS);
+  expect(graceEndsAt({ from: 'deadline', to: 'grace' }, null, now)).toEqual(open);
+  expect(graceEndsAt({ from: 'grace', to: 'immediate' }, open, now)).toEqual(open);
+  expect(graceEndsAt({ from: 'grace', to: 'deadline' }, open, now)).toBeNull();
 });
 
 test('resolveJobId includes the trigger and gen so a re-arm never collides', () => {
@@ -188,4 +201,16 @@ test('resolveJobId includes the trigger and gen so a re-arm never collides', () 
   ];
   expect(new Set(ids).size).toBe(3);
   expect(ids.every((id) => !id.includes(':'))).toBe(true);
+});
+
+test('readinessCounts reports when grace ends only while grace is open', () => {
+  const graceEnd = new Date('2026-11-29T12:00:30Z');
+  const timed = { ...phase, graceEndsAt: graceEnd };
+  const open = summarizeReadiness(timed, seats, [ready('england'), ready('france')]);
+  expect(readinessCounts(open)).toMatchObject({
+    graceActive: true,
+    graceEndsAt: graceEnd.toISOString(),
+  });
+  const closed = summarizeReadiness(timed, seats, [ready('england')]);
+  expect(readinessCounts(closed)).toMatchObject({ graceActive: false, graceEndsAt: null });
 });

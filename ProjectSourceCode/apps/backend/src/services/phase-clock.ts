@@ -19,6 +19,7 @@ export interface ClockPhase {
   readonly id: string;
   readonly gameId: string;
   readonly deadlineAt: Date;
+  readonly graceEndsAt: Date | null;
   readonly schedulerGen: number;
 }
 
@@ -57,7 +58,7 @@ export async function openPhase(phase: ClockPhase, aiPowers: readonly Power[]): 
     await scheduleResolution(
       clock,
       { gameId: phase.gameId, phaseId: phase.id, trigger: 'deadline', gen: phase.schedulerGen },
-      triggerDelayMs('deadline', phase.deadlineAt),
+      triggerDelayMs('deadline', phase),
     );
     await queueAiTurns(aiTurns, phase, aiPowers);
   });

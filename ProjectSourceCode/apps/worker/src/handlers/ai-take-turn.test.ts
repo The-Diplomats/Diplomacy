@@ -12,6 +12,7 @@ import { CLASSIC_PROVINCES, type Power, PROVINCE_CODES } from '@diplomacy/game-t
 import {
   type AiTurnJobData,
   createPhaseClockQueue,
+  GRACE_PERIOD_MS,
   type PhaseClockQueue,
   scheduleResolution,
 } from '@diplomacy/queues';
@@ -229,7 +230,7 @@ describe('ai-take-turn', () => {
     expect(emitted).toEqual([]);
   });
 
-  test('the last AI to be ready swaps the deadline for the grace window', async () => {
+  test('the last AI to be ready swaps the deadline for the grace window, and says when it ends', async () => {
     const game = await seed();
     for (const power of [...HUMANS, 'austria', 'russia', 'turkey'] as const) {
       await setReady(game, power);
@@ -240,10 +241,19 @@ describe('ai-take-turn', () => {
       3_600_000,
     );
 
+    const readiedAt = Date.now();
     await handler(null)(job(game, 'italy'));
 
-    expect((await phaseOf(game))?.schedulerGen).toBe(1);
+    const phase = await phaseOf(game);
+    expect(phase?.schedulerGen).toBe(1);
     expect(await armedFor(game)).toEqual([`grace-${game.phaseId}-1`]);
+    const graceEndsAt = phase?.graceEndsAt?.getTime() ?? 0;
+    expect(Math.abs(graceEndsAt - (readiedAt + GRACE_PERIOD_MS))).toBeLessThan(5_000);
+    const announced = emitted.find((sent) => sent.event === 'ready:changed');
+    expect(announced?.payload).toMatchObject({
+      graceActive: true,
+      graceEndsAt: new Date(graceEndsAt).toISOString(),
+    });
   });
 
   test('a replay after the turn committed re-arms a phase left without its resolve job', async () => {

@@ -80,7 +80,7 @@ describe('orders', () => {
   });
 
   test('replaces the whole set on each save, and an empty list clears it', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first] = humans;
     const legal = await legalFor(gameId, first);
     const [hold, ...rest] = legal.filter((order) => order.action === 'hold');
@@ -89,7 +89,7 @@ describe('orders', () => {
       throw new Error('expected at least two units to order');
     }
 
-    const saved = await first.client.put(`/games/${gameId}/phases/current/orders`, {
+    const saved = await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, {
       orders: [hold, another],
     });
     expect(saved.status).toBe(200);
@@ -99,26 +99,26 @@ describe('orders', () => {
     const reread = await first.client.get(`/games/${gameId}/phases/current/orders`);
     expect((reread.body as Order[]).map(({ order }) => order)).toEqual(byUnit);
 
-    await first.client.put(`/games/${gameId}/phases/current/orders`, { orders: [another] });
+    await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [another] });
     const listed = await first.client.get(`/games/${gameId}/phases/current/orders`);
     expect((listed.body as Order[]).map(({ order }) => order)).toEqual([another]);
 
-    await first.client.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [] });
     const cleared = await first.client.get(`/games/${gameId}/phases/current/orders`);
     expect(cleared.body).toEqual([]);
   });
 
   test('rejects illegal orders with 422 and leaves the saved set alone', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first, second] = humans;
     const [hold] = (await legalFor(gameId, first)).filter((order) => order.action === 'hold');
     const [foreign] = await unitsOf(gameId, second?.power);
     if (!first || !hold || !foreign) {
       throw new Error('expected units to order');
     }
-    await first.client.put(`/games/${gameId}/phases/current/orders`, { orders: [hold] });
+    await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [hold] });
 
-    const res = await first.client.put(`/games/${gameId}/phases/current/orders`, {
+    const res = await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, {
       orders: [hold, { action: 'hold', unit: foreign }],
     });
     expect(res.status).toBe(422);
@@ -130,26 +130,28 @@ describe('orders', () => {
   });
 
   test('saving orders resets the AFK counter', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first] = humans;
     if (!first) {
       throw new Error('expected a player');
     }
     await db.update(players).set({ afkCounter: 2 }).where(eq(players.id, first.playerId));
-    await first.client.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [] });
     const [seat] = await db.select().from(players).where(eq(players.id, first.playerId));
     expect(seat?.afkCounter).toBe(0);
   });
 
   test('a locked player can neither order nor count toward readiness', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first, second] = humans;
     if (!first || !second) {
       throw new Error('expected two players');
     }
     await db.update(players).set({ locked: true }).where(eq(players.id, second.playerId));
 
-    const res = await second.client.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    const res = await second.client.put(`/games/${gameId}/phases/${phaseId}/orders`, {
+      orders: [],
+    });
     expect(res.status).toBe(403);
     const phase = (await first.client.get(`/games/${gameId}/phases/current`)).body as Phase;
     expect(phase.readiness.affectedCount).toBe(6);
@@ -158,13 +160,13 @@ describe('orders', () => {
 
 describe('readiness', () => {
   test('marking ready, un-ready, and editing orders while ready', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first] = humans;
     if (!first) {
       throw new Error('expected a player');
     }
 
-    const ready = await first.client.post(`/games/${gameId}/phases/current/ready`);
+    const ready = await first.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
     expect(ready.status).toBe(200);
     expect(ready.body as ReadinessStatus).toMatchObject({
       ready: true,
@@ -174,19 +176,19 @@ describe('readiness', () => {
     });
 
     // Changing orders withdraws ready.
-    await first.client.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    await first.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [] });
     let phase = (await first.client.get(`/games/${gameId}/phases/current`)).body as Phase;
     expect(phase.readiness).toMatchObject({ ready: false, readyCount: 0 });
 
-    await first.client.post(`/games/${gameId}/phases/current/ready`);
-    const unready = await first.client.delete(`/games/${gameId}/phases/current/ready`);
+    await first.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
+    const unready = await first.client.delete(`/games/${gameId}/phases/${phaseId}/ready`);
     expect(unready.body as ReadinessStatus).toMatchObject({ ready: false, readyCount: 0 });
     phase = (await first.client.get(`/games/${gameId}/phases/current`)).body as Phase;
     expect(phase.readiness.ready).toBe(false);
   });
 
   test('a player with nothing to do this phase cannot mark ready', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first] = humans;
     if (!first) {
       throw new Error('expected a player');
@@ -204,57 +206,83 @@ describe('readiness', () => {
       })
       .where(eq(phases.id, phase.id));
 
-    expect((await first.client.post(`/games/${gameId}/phases/current/ready`)).status).toBe(409);
+    expect((await first.client.post(`/games/${gameId}/phases/${phaseId}/ready`)).status).toBe(409);
     const legal = await first.client.get(`/games/${gameId}/phases/current/legal-orders`);
     expect((legal.body as LegalOrderList).orders).toEqual([]);
   });
 
   test('skip-grace opens only once everyone who must act is ready', async () => {
-    const { gameId, humans } = await startedGame(7);
+    const { gameId, phaseId, humans } = await startedGame(7);
     const [first, ...others] = humans;
     if (!first) {
       throw new Error('expected players');
     }
-    await first.client.post(`/games/${gameId}/phases/current/ready`);
-    expect((await first.client.post(`/games/${gameId}/phases/current/skip-grace`)).status).toBe(
+    await first.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
+    expect((await first.client.post(`/games/${gameId}/phases/${phaseId}/skip-grace`)).status).toBe(
       409,
     );
 
     for (const other of others) {
-      await other.client.post(`/games/${gameId}/phases/current/ready`);
+      await other.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
     }
-    const vote = await first.client.post(`/games/${gameId}/phases/current/skip-grace`);
+    const vote = await first.client.post(`/games/${gameId}/phases/${phaseId}/skip-grace`);
     expect(vote.status).toBe(200);
     expect(vote.body as ReadinessStatus).toMatchObject({
       readyCount: 7,
       affectedCount: 7,
       graceActive: true,
       skipGraceVotes: 1,
+      graceEndsAt: expect.any(String),
     });
 
     // Another player un-readying ends the grace window and withdraws every vote cast in it, so
     // the next window starts with no votes.
     const [second] = others;
-    const unready = await second?.client.delete(`/games/${gameId}/phases/current/ready`);
+    const unready = await second?.client.delete(`/games/${gameId}/phases/${phaseId}/ready`);
     expect(unready?.body as ReadinessStatus).toMatchObject({
       graceActive: false,
       skipGraceVotes: 0,
+      graceEndsAt: null,
     });
-    const readyAgain = await second?.client.post(`/games/${gameId}/phases/current/ready`);
+    const readyAgain = await second?.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
     expect(readyAgain?.body as ReadinessStatus).toMatchObject({
       graceActive: true,
       skipGraceVotes: 0,
+      graceEndsAt: expect.any(String),
     });
 
     // Editing orders while ready withdraws votes the same way.
-    await first.client.post(`/games/${gameId}/phases/current/skip-grace`);
-    await second?.client.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    await first.client.post(`/games/${gameId}/phases/${phaseId}/skip-grace`);
+    await second?.client.put(`/games/${gameId}/phases/${phaseId}/orders`, { orders: [] });
     const phase = (await first.client.get(`/games/${gameId}/phases/current`)).body as Phase;
-    expect(phase.readiness).toMatchObject({ graceActive: false, skipGraceVotes: 0 });
+    expect(phase.readiness).toMatchObject({
+      graceActive: false,
+      skipGraceVotes: 0,
+      graceEndsAt: null,
+    });
+  });
+
+  test('refuses writes to a phase that is unknown, another game’s, or already resolved', async () => {
+    const { gameId, phaseId, humans } = await startedGame(3);
+    const other = await startedGame(3);
+    const [first] = humans;
+    if (!first) {
+      throw new Error('expected a player');
+    }
+    const write = (phase: string) => first.client.post(`/games/${gameId}/phases/${phase}/ready`);
+
+    expect((await write(crypto.randomUUID())).status).toBe(404);
+    expect((await write(other.phaseId)).status).toBe(404);
+    expect((await write('current')).status).toBe(400);
+
+    await db.update(phases).set({ resolvedAt: new Date() }).where(eq(phases.id, phaseId));
+    const late = await write(phaseId);
+    expect(late.status).toBe(409);
+    expect(late.body.detail).toMatch(/already resolved/);
   });
 
   test('a request that waited while the phase resolved is refused, not applied to the next one', async () => {
-    const { gameId, humans } = await startedGame(3);
+    const { gameId, phaseId, humans } = await startedGame(3);
     const [first] = humans;
     const [current] = await db.select().from(phases).where(eq(phases.gameId, gameId));
     if (!first || !current) {
@@ -286,7 +314,7 @@ describe('readiness', () => {
     });
     const holderPid = await resolving;
 
-    const waiting = first.client.post(`/games/${gameId}/phases/current/ready`);
+    const waiting = first.client.post(`/games/${gameId}/phases/${phaseId}/ready`);
     try {
       await untilBlockedBy(holderPid);
     } finally {
@@ -298,7 +326,7 @@ describe('readiness', () => {
 
     const res = await waiting;
     expect(res.status).toBe(409);
-    expect(res.body.detail).toMatch(/resolved while this request was waiting/);
+    expect(res.body.detail).toMatch(/already resolved/);
   });
 });
 
@@ -325,7 +353,9 @@ async function signedInUser(): Promise<{ client: Client; userId: string }> {
 }
 
 // A started game with `count` humans (3 to 7); AI powers fill the rest.
-async function startedGame(count: number): Promise<{ gameId: string; humans: Seated[] }> {
+async function startedGame(
+  count: number,
+): Promise<{ gameId: string; phaseId: string; humans: Seated[] }> {
   const creator = await signedInUser();
   const created = await creator.client.post('/games', { name: 'Phase test' });
   const game = created.body as Game;
@@ -347,7 +377,8 @@ async function startedGame(count: number): Promise<{ gameId: string; humans: Sea
     }
     return { client, playerId: seat.id, power: seat.power };
   });
-  return { gameId: game.id, humans };
+  const phase = (await creator.client.get(`/games/${game.id}/phases/current`)).body as Phase;
+  return { gameId: game.id, phaseId: phase.id, humans };
 }
 
 async function legalFor(gameId: string, seated: Seated | undefined) {

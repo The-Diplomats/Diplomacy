@@ -15,13 +15,17 @@ export interface PhaseRepository {
   findCurrentForGames(gameIds: readonly string[]): Promise<Map<string, Phase>>;
 
   /**
-   * The game's unresolved phase, locked until the transaction ends, so a game's order and
-   * readiness changes run one at a time and can't interleave with resolving the phase.
+   * The game's phase with this id, resolved or not, locked until the transaction ends, so a game's
+   * order and readiness changes run one at a time and can't interleave with resolving the phase.
+   * Once the lock is held, `resolvedAt` shows whether a resolution committed while this waited.
    */
-  lockCurrent(gameId: string): Promise<Phase | null>;
+  lockInGame(input: { gameId: string; phaseId: string }): Promise<Phase | null>;
 
-  /** Increments the phase's scheduler generation and returns the new value. */
-  bumpSchedulerGen(phaseId: string): Promise<number>;
+  /**
+   * Moves the scheduler generation on and records when the grace window closes, which a clock
+   * change sets on entering grace and clears on leaving it. Returns the updated phase.
+   */
+  bumpSchedulerGen(phaseId: string, graceEndsAt: Date | null): Promise<Phase>;
 }
 
 export function createPhaseRepository(db: DbExecutor): PhaseRepository {
@@ -53,25 +57,25 @@ export function createPhaseRepository(db: DbExecutor): PhaseRepository {
       return new Map(rows.map((phase) => [phase.gameId, phase]));
     },
 
-    async lockCurrent(gameId) {
+    async lockInGame({ gameId, phaseId }) {
       const [row] = await db
         .select()
         .from(phases)
-        .where(and(eq(phases.gameId, gameId), isNull(phases.resolvedAt)))
+        .where(and(eq(phases.id, phaseId), eq(phases.gameId, gameId)))
         .for('update');
       return row ?? null;
     },
 
-    async bumpSchedulerGen(phaseId) {
+    async bumpSchedulerGen(phaseId, graceEndsAt) {
       const [row] = await db
         .update(phases)
-        .set({ schedulerGen: sql`${phases.schedulerGen} + 1` })
+        .set({ schedulerGen: sql`${phases.schedulerGen} + 1`, graceEndsAt })
         .where(eq(phases.id, phaseId))
-        .returning({ schedulerGen: phases.schedulerGen });
+        .returning();
       if (!row) {
         throw new Error(`No phase ${phaseId} to reschedule`);
       }
-      return row.schedulerGen;
+      return row;
     },
   };
 }

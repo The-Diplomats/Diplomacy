@@ -262,6 +262,7 @@ function openingPhase(entry: MockGame, deadlineAt: string): Phase {
       affectedCount: MAX_PLAYERS,
       graceActive: false,
       skipGraceVotes: 0,
+      graceEndsAt: null,
     },
   };
 }

@@ -161,7 +161,9 @@ Unknown hosts return 404 at the first middleware. `require-admin.ts` gates admin
   (`src/test/games.ts`). Socket tests start a real HTTP + Socket.IO server with `createSocketHarness()`
   (`src/test/socket-harness.ts`), one test file per event family (`sockets/*-events.test.ts`).
 - **Split files by concern as they grow.** One router per sub-resource under `routes/api/games/` (`games.ts` reads and
-  creates, `lifecycle.ts` joins, starts, leaves and cancels), with response builders shared from `game-body.ts`.
+  creates, `lifecycle.ts` joins, starts, leaves and cancels, `phases.ts` reads the current phase, `phase-writes.ts`
+  takes orders, ready and skip-grace for a named phase), with response builders shared from `game-body.ts` and
+  `phase-body.ts`.
 - **Real emails are captured** via `setEmails({ auth: createAuthEmails(capturingSender, ...) })` in `src/test/db.ts`.
   Assertions on email body / verify URL use the captured payload array.
 - **Rows accumulate across runs locally.** CI uses ephemeral Postgres, so accumulation is irrelevant there.

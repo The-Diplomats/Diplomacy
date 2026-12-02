@@ -8,6 +8,7 @@ export interface ReadinessPhase {
   readonly id: string;
   readonly gameId: string;
   readonly boardState: BoardState;
+  readonly graceEndsAt: Date | null;
 }
 
 export interface ReadinessSeat {
@@ -89,11 +90,13 @@ export function readinessCounts(summary: ReadinessSummary): ReadinessCounts {
     affectedCount: summary.affected.size,
     graceActive: isGraceActive(summary),
     skipGraceVotes: summary.skipGraceVoters.size,
+    graceEndsAt: isGraceActive(summary) ? (summary.phase.graceEndsAt?.toISOString() ?? null) : null,
   };
 }
 
 export function readinessStatusFor(summary: ReadinessSummary, playerId: string): ReadinessStatus {
-  const { readyCount, affectedCount, graceActive, skipGraceVotes } = readinessCounts(summary);
+  const { readyCount, affectedCount, graceActive, skipGraceVotes, graceEndsAt } =
+    readinessCounts(summary);
   return {
     affected: summary.affected.has(playerId),
     ready: summary.ready.has(playerId),
@@ -101,5 +104,6 @@ export function readinessStatusFor(summary: ReadinessSummary, playerId: string):
     affectedCount,
     graceActive,
     skipGraceVotes,
+    graceEndsAt,
   };
 }

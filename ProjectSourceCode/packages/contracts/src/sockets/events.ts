@@ -8,6 +8,8 @@ export interface ReadinessCounts {
   affectedCount: number;
   graceActive: boolean;
   skipGraceVotes: number;
+  // ISO time the grace window closes; null outside grace.
+  graceEndsAt: string | null;
 }
 
 export interface PhaseResolved {

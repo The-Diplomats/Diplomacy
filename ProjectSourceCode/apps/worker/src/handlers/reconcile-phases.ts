@@ -109,7 +109,7 @@ async function armAll(
       );
       const trigger = liveTrigger(summary);
       const data = { gameId: phase.gameId, phaseId: phase.id, trigger, gen: phase.schedulerGen };
-      if (await ensureResolution(deps.clock, data, triggerDelayMs(trigger, phase.deadlineAt))) {
+      if (await ensureResolution(deps.clock, data, triggerDelayMs(trigger, phase))) {
         armed += 1;
         logger.warn(data, 'overdue phase had no pending resolve job; armed it');
       }
