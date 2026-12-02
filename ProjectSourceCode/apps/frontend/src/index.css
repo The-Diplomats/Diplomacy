@@ -135,6 +135,14 @@
   animation: spin-forever 1s linear infinite;
 }
 
+/* godip's unit icons set their fill inline, so the owner's colour has to override it. */
+.flat-piece path {
+  fill: var(--piece-color) !important;
+  stroke: #fff8e8;
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

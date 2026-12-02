@@ -21,6 +21,7 @@ import { ProvincePopover } from './hud/ProvincePopover';
 import { UserMenu } from './hud/UserMenu';
 import { ZoomControls } from './hud/ZoomControls';
 import { HUDSlot } from './HUDSlot';
+import { MOCK_BOARD } from './mock-board';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -95,6 +96,7 @@ export function HUDLayout() {
         <MapCanvas
           zoomPan={zoomPan}
           tilt={tilt}
+          board={MOCK_BOARD}
           selectedProvinceId={selectedProvince?.id ?? null}
           onSelectProvince={(id) =>
             setSelectedProvince({

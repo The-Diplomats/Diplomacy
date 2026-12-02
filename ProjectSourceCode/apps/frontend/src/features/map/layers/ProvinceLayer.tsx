@@ -1,6 +1,7 @@
 import { decorativeRegionFill, starPoints } from '../decorations.ts';
 import { useMap } from '../hooks/useMap.ts';
-import { getProvinceOwner, POWER_COLORS, SC_POSITION_OVERRIDES } from '../powers.ts';
+import { starPosition } from '../positions.ts';
+import { POWER_COLORS } from '../powers.ts';
 
 type Props = {
   onHoverEnter: (id: string) => void;
@@ -12,7 +13,7 @@ type Props = {
 // province gaps (con/den/kie), province fills (with hover + optional click handlers), and
 // foreground borders.
 export function ProvinceLayer({ onHoverEnter, onHoverLeave, onClickProvince }: Props) {
-  const { data, toggles } = useMap();
+  const { data, toggles, tintOf } = useMap();
   return (
     <>
       {/* Impassables (Switzerland shape from background layer — neutral terracotta per Deluxe). */}
@@ -71,7 +72,7 @@ export function ProvinceLayer({ onHoverEnter, onHoverLeave, onClickProvince }: P
       {data.provinces
         .filter((province) => !province.id.includes('/'))
         .map((province) => {
-          const colors = POWER_COLORS[getProvinceOwner(province.id)];
+          const colors = POWER_COLORS[tintOf(province.id)];
           return (
             <path
               key={province.id}
@@ -111,13 +112,11 @@ export function SupplyCenterStars() {
   return (
     <>
       {data.supplyCenters.map((sc) => {
-        const override = SC_POSITION_OVERRIDES[sc.id];
-        const cx = override ? override.x : sc.x;
-        const cy = override ? override.y : sc.y;
+        const star = starPosition(sc);
         return (
           <polygon
             key={`sc-${sc.id}`}
-            points={starPoints(cx, cy, 7, 3)}
+            points={starPoints(star.x, star.y, 7, 3)}
             fill="#0f0a04"
             stroke="#e2b85c"
             strokeWidth={1.6}

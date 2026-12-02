@@ -46,6 +46,8 @@ export type MapData = {
   impassables: ImpassableData[];
   decorativeRegions: DecorativeRegionData[];
   supplyCenters: SupplyCenterData[];
+  /** godip's unit spots for provinces without a supply centre, and for each coast. */
+  unitCenters: { id: string; x: number; y: number }[];
   borders: BorderData[];
   labels: LabelData[];
   noise?: NoisePattern;
