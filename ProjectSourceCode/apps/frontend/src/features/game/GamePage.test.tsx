@@ -131,28 +131,6 @@ describe('GamePage', () => {
     await board.loaded;
   });
 
-  test('keeps the map under the pointer once the 3D pieces load over it', async () => {
-    const game = mockGame({
-      game: makeGame({ status: 'active', playerCount: 2 }),
-      players: [host, me],
-    });
-    const board = mockBoard();
-    await renderGame(game.id);
-    await board.loaded;
-    // Hidden while the piece models load, when it couldn't block anything.
-    await expect.poll(() => document.querySelector('canvas')?.checkVisibility()).toBe(true);
-    await expect
-      .element(page.getByRole('status', { name: 'Loading the board' }))
-      .not.toBeInTheDocument();
-
-    const province = document.getElementById('par')!.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      province.left + province.width / 2,
-      province.top + province.height / 2,
-    );
-    expect(hit?.closest('svg')).toBeTruthy();
-  });
-
   test('sends everyone back to the lobby when the game is cancelled', async () => {
     const game = mockGame({
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),

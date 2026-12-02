@@ -163,6 +163,9 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game socket (a fake
   from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can assert where a
   click led.
+- **Tests run without the 3D pieces, the map's SVG filters or animations** (mocked in `src/test/setup.ts`): CI's runners
+  draw them in software, several times slower. Check durations at CI speed with `VITE_SLOW_CPU=4 pnpm test`, which
+  throttles the test page rather than loading the machine; no test should get near the 15 s limit.
 - **New test-only dependencies go in `optimizeDeps.include`** (`vitest.config.ts`). One Vite only discovers mid-run
   reloads the page, which loads React twice and fails the running test.
 - **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.

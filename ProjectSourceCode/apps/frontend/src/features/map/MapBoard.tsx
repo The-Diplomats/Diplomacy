@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+
 import { Graticule } from './layers/Graticule.tsx';
 import { HoverExtensionHighlight, HoverProvinceHighlight } from './layers/HoverOverlay.tsx';
 import {
@@ -22,30 +24,63 @@ type Props = {
 // Shared SVG composition for the Deluxe-styled Diplomacy board. Rendered by MapBackdrop (fullscreen
 // non-game backdrop) and MapCanvas (interactive in-game view). Both wrappers provide their own
 // outer container, zoom/pan, pointer-events setup, and MapProvider.
+// Only the hover highlights follow the pointer; the rest re-renders only when the map's data,
+// toggles or callbacks change, not on every hover, zoom or tilt.
 export function MapBoard({ hoveredId, onHoverEnter, onHoverLeave, onClickProvince }: Props) {
+  const base = useMemo(
+    () => (
+      <>
+        <MapDefs />
+        <MapFrame />
+      </>
+    ),
+    [],
+  );
+  const provinces = useMemo(
+    () => (
+      <ProvinceLayer
+        onHoverEnter={onHoverEnter}
+        onHoverLeave={onHoverLeave}
+        onClickProvince={onClickProvince}
+      />
+    ),
+    [onHoverEnter, onHoverLeave, onClickProvince],
+  );
+  const middle = useMemo(
+    () => (
+      <>
+        <MapExtensions />
+        <Graticule />
+      </>
+    ),
+    [],
+  );
+  const top = useMemo(
+    () => (
+      <>
+        <Vignette />
+        <PaperNoiseOverlay />
+        <DiplomacyLogo />
+        <SupplyCenterStars />
+        <CountryLabelHalos />
+        <CountryLabels />
+        <GodipLabels />
+        <SwitzerlandLabel />
+      </>
+    ),
+    [],
+  );
+
   return (
     <>
-      <MapDefs />
-      <MapFrame />
+      {base}
       <g clipPath="url(#godip-content-clip)">
-        <ProvinceLayer
-          onHoverEnter={onHoverEnter}
-          onHoverLeave={onHoverLeave}
-          onClickProvince={onClickProvince}
-        />
+        {provinces}
         <HoverProvinceHighlight hoveredId={hoveredId} />
       </g>
-      <MapExtensions />
-      <Graticule />
+      {middle}
       <HoverExtensionHighlight hoveredId={hoveredId} />
-      <Vignette />
-      <PaperNoiseOverlay />
-      <DiplomacyLogo />
-      <SupplyCenterStars />
-      <CountryLabelHalos />
-      <CountryLabels />
-      <GodipLabels />
-      <SwitzerlandLabel />
+      {top}
     </>
   );
 }

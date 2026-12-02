@@ -1,5 +1,5 @@
 import type { BoardState } from '@diplomacy/contracts';
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 
 import { ErrorBoundary } from '../../components/ErrorBoundary.tsx';
 import { BoardEdges } from './BoardEdges.tsx';
@@ -40,20 +40,26 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const positions = useMemo(() => (data ? piecePositions(data) : {}), [data]);
   const [sceneFailed, setSceneFailed] = useState(false);
+  const isControlled = selectedProvinceId !== undefined;
+  const handleClick = useCallback(
+    (id: string) => {
+      if (!isControlled) {
+        setInternalSelected(id);
+      }
+      onSelectProvince?.(id);
+    },
+    [isControlled, onSelectProvince],
+  );
+  const handleHoverLeave = useCallback(
+    (id: string) => setHoveredId((current) => (current === id ? null : current)),
+    [],
+  );
 
   if (!data) {
     return null;
   }
 
-  const isControlled = selectedProvinceId !== undefined;
   const selected = isControlled ? selectedProvinceId : internalSelected;
-
-  const handleClick = (id: string) => {
-    if (!isControlled) {
-      setInternalSelected(id);
-    }
-    onSelectProvince?.(id);
-  };
 
   // Selected province gets the hover treatment too; gives a persistent highlight until the
   // player clicks elsewhere. HUD will replace this with its own treatment later.
@@ -131,9 +137,7 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
                 <MapBoard
                   hoveredId={activeHoverId}
                   onHoverEnter={setHoveredId}
-                  onHoverLeave={(id) =>
-                    setHoveredId((current) => (current === id ? null : current))
-                  }
+                  onHoverLeave={handleHoverLeave}
                   onClickProvince={handleClick}
                 />
                 {board && !showScene && <FlatPieces board={board} positions={positions} />}

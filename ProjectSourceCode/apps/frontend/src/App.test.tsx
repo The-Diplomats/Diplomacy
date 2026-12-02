@@ -34,7 +34,7 @@ test('moves between pages without a page loader, keeping the map backdrop', asyn
   onTestFinished(() => observer.disconnect());
 
   await page.getByRole('link', { name: 'Back to Lobby' }).click();
-  await expect.element(page.getByRole('heading', { name: 'Games' })).toBeVisible();
+  await expect.element(page.getByText('No games yet')).toBeVisible();
   expect(loaders).not.toContain('Loading the page');
   expect(document.querySelector('.fixed.inset-0.z-0 svg')).toBe(backdrop);
 });
