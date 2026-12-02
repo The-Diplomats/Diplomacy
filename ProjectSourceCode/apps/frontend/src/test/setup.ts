@@ -2,33 +2,42 @@
 import '../index.css';
 
 import { toast } from 'sonner';
-import { afterAll, afterEach, beforeAll } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { cleanup } from 'vitest-browser-react';
 
 import { worker } from './msw';
 
 const SETTLE_TIMEOUT_MS = 2_000;
+const TEST_RUN_HEADER = 'x-test-run';
 
 // MSW's "error" strategy only fails the request, and the app may handle that like any other error.
 const unhandledApiRequests: string[] = [];
-const inFlight = new Set<string>();
+const pendingFetches = new Set<Promise<Response>>();
+let testRun = 0;
 
 beforeAll(async () => {
-  worker.events.on('request:start', ({ requestId }) => inFlight.add(requestId));
-  worker.events.on('request:end', ({ requestId }) => inFlight.delete(requestId));
   worker.events.on('request:unhandled', ({ request }) => {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) {
-      unhandledApiRequests.push(`${request.method} ${url.pathname}${url.search}`);
+    // A request cancelled when its test unmounted can still reach MSW during the next test.
+    if (
+      !url.pathname.startsWith('/api/') ||
+      request.headers.get(TEST_RUN_HEADER) !== `${testRun}`
+    ) {
+      return;
     }
+    unhandledApiRequests.push(`${request.method} ${url.pathname}${url.search}`);
   });
   await worker.start({ quiet: true, onUnhandledFrame: 'error' });
+  trackFetches();
+});
+
+beforeEach(() => {
+  testRun += 1;
 });
 
 afterEach(async () => {
   // vitest-browser-react would only unmount before the next test.
   await cleanup();
-  // Requests already sent still need this test's handlers.
   await requestsSettled();
   worker.resetHandlers();
   // Sonner replays undismissed toasts to the next test's Toaster.
@@ -43,9 +52,25 @@ afterAll(() => {
   worker.stop();
 });
 
+function trackFetches(): void {
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const request = new Request(input, init);
+    request.headers.set(TEST_RUN_HEADER, `${testRun}`);
+    const response = realFetch(request);
+    pendingFetches.add(response);
+    const settled = () => pendingFetches.delete(response);
+    response.then(settled, settled);
+    return response;
+  };
+}
+
 async function requestsSettled(): Promise<void> {
   const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-  while (inFlight.size > 0 && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  while (pendingFetches.size > 0 && Date.now() < deadline) {
+    await Promise.race([
+      Promise.allSettled(pendingFetches),
+      new Promise((resolve) => setTimeout(resolve, deadline - Date.now())),
+    ]);
   }
 }

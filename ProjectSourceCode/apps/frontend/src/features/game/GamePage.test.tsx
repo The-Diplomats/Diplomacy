@@ -10,6 +10,8 @@ import { makeGame, makePlayer, problemResponse, signedIn, testUser, worker } fro
 import { renderWithProviders } from '../../test/render';
 import { GamePage } from './GamePage';
 
+const SESSION_LAG_MS = 100;
+
 const me = makePlayer({ userId: testUser.id, username: testUser.username });
 const host = makePlayer({ username: 'host' });
 
@@ -58,7 +60,7 @@ describe('GamePage', () => {
     await expect.element(page.getByText('Needs 2 more players')).toBeVisible();
     expect(page.getByText('Open seat').elements()).toHaveLength(6);
     await expect.element(page.getByRole('button', { name: 'Start game' })).toBeDisabled();
-    expect(fake.joins).toContain(game.id);
+    await inRoom(fake, game.id);
   });
 
   test('starts the game for the creator once enough players are in', async () => {
@@ -103,7 +105,7 @@ describe('GamePage', () => {
     await expect
       .element(page.getByText('Needs 1 more player before host can start.'))
       .toBeVisible();
-    expect(fake.joins).toContain(game.id);
+    await inRoom(fake, game.id);
   });
 
   test('refreshes the roster when players change, and opens the board when the game starts', async () => {
@@ -114,7 +116,7 @@ describe('GamePage', () => {
     const board = mockBoard();
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('Waiting for players · 2/7')).toBeVisible();
+    await inRoom(fake, game.id);
 
     game.set({
       game: { ...game.detail.game, playerCount: 3 },
@@ -136,7 +138,7 @@ describe('GamePage', () => {
     });
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('host')).toBeVisible();
+    await inRoom(fake, game.id);
 
     fake.serverEmit('game:cancelled', { gameId: game.id });
 
@@ -200,7 +202,7 @@ describe('GamePage', () => {
     const game = mockGame({ game: makeGame(), players: [me] });
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('Waiting for players · 1/7')).toBeVisible();
+    await inRoom(fake, game.id);
 
     fake.dropConnection();
     game.set({ ...game.detail, game: { ...game.detail.game, name: 'Renamed while offline' } });
@@ -217,7 +219,7 @@ describe('GamePage', () => {
     const game = mockGame({ game: makeGame(), players: [me] });
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('Waiting for players · 1/7')).toBeVisible();
+    await inRoom(fake, game.id);
 
     fake.closeFromServer();
 
@@ -231,7 +233,7 @@ describe('GamePage', () => {
     });
     const fake = createFakeSocket();
     await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('host')).toBeVisible();
+    await inRoom(fake, game.id);
 
     fake.dropConnection();
     game.remove();
@@ -289,7 +291,7 @@ describe('GamePage', () => {
     const game = mockGame({ game: makeGame(), players: [me] });
     const fake = createFakeSocket();
     const { result } = await renderGame(game.id, fake.socket);
-    await expect.element(page.getByText('Waiting for players · 1/7')).toBeVisible();
+    await inRoom(fake, game.id);
     expect(fake.listenerCount()).toBeGreaterThan(0);
 
     await result.unmount();
@@ -297,6 +299,11 @@ describe('GamePage', () => {
     expect(fake.listenerCount()).toBe(0);
   });
 });
+
+/** Socket events only reach a page that has joined the game's room. */
+async function inRoom(fake: ReturnType<typeof createFakeSocket>, gameId: string) {
+  await expect.poll(() => fake.joins).toContain(gameId);
+}
 
 function renderGame(gameId: string, socket = createFakeSocket().socket) {
   return renderWithProviders(<GamePage />, { route: `/game/${gameId}`, path: '/game/:id', socket });
@@ -306,11 +313,19 @@ function renderGame(gameId: string, socket = createFakeSocket().socket) {
 function mockGame(initial: GameDetail) {
   let detail = initial;
   let gone = false;
+  let gameServed = () => {};
+  const firstGameServed = new Promise<void>((resolve) => (gameServed = resolve));
   worker.use(
-    signedIn(),
-    http.get('/api/games/:gameId', () =>
-      gone ? problemResponse(404, 'Game not found.') : HttpResponse.json(detail),
-    ),
+    // After the game, as on a slow CI runner.
+    http.get('/api/auth/me', async () => {
+      await firstGameServed;
+      await new Promise((resolve) => setTimeout(resolve, SESSION_LAG_MS));
+      return HttpResponse.json(testUser);
+    }),
+    http.get('/api/games/:gameId', () => {
+      gameServed();
+      return gone ? problemResponse(404, 'Game not found.') : HttpResponse.json(detail);
+    }),
   );
   return {
     id: initial.game.id,

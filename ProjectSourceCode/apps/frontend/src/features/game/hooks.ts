@@ -54,18 +54,21 @@ export type ExitAction = {
   reset: () => void;
 };
 
-// Held by the game page, not its buttons: a refetch can swap the buttons out, or the whole waiting
-// room once the game 404s, before the reply lands. A reply that arrives after the player has left
-// the page navigates nowhere.
+// On the game page, not its buttons: a refetch can replace the buttons mid-request.
 export function useGameExits(gameId: string): { leave: ExitAction; cancel: ExitAction } {
   const leave = useExitGame(gameId, leaveGame);
   const cancel = useExitGame(gameId, cancelGame, cancelGameMutationKey(gameId));
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
+
+  function backToLobby() {
+    navigate('/lobby', { replace: true });
+    queryClient.removeQueries({ queryKey: gameQueryKey(gameId) });
+  }
 
   function exitAction(mutation: typeof leave): ExitAction {
     return {
-      run: () =>
-        mutation.mutate(undefined, { onSuccess: () => navigate('/lobby', { replace: true }) }),
+      run: () => mutation.mutate(undefined, { onSuccess: backToLobby }),
       isPending: mutation.isPending,
       error: mutation.error,
       reset: mutation.reset,
@@ -84,7 +87,6 @@ function useExitGame(
   return useMutation({
     mutationKey,
     mutationFn: () => exit(gameId),
-    onSuccess: () => queryClient.removeQueries({ queryKey: gameQueryKey(gameId) }),
     onError: () => refetchGame(queryClient, gameId),
   });
 }
