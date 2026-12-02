@@ -19,6 +19,7 @@ interface MockGame {
 }
 
 const MAX_PLAYERS = 7;
+const MIN_PLAYERS = 3;
 const DAY = 86_400_000;
 const POWERS: Power[] = ['england', 'france', 'germany', 'austria', 'italy', 'russia', 'turkey'];
 
@@ -74,6 +75,7 @@ export const gamesHandlers = [
         status: 'forming',
         createdByUserId: user.id,
         maxPlayers: MAX_PLAYERS,
+        minPlayers: MIN_PLAYERS,
         createdAt: new Date().toISOString(),
         private: isPrivate,
         currentPhase: null,
@@ -196,6 +198,7 @@ function seedGame(name: string, usernames: string[], inviteCode: string | null):
       status: 'forming',
       createdByUserId: players[0]?.userId ?? null,
       maxPlayers: MAX_PLAYERS,
+      minPlayers: MIN_PLAYERS,
       createdAt: new Date().toISOString(),
       private: inviteCode !== null,
       currentPhase: null,

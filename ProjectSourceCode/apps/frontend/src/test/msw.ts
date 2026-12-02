@@ -27,6 +27,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     createdByUserId: testUser.id,
     playerCount: 1,
     maxPlayers: 7,
+    minPlayers: 3,
     createdAt: '2026-12-01T12:00:00.000Z',
     private: false,
     currentPhase: null,
