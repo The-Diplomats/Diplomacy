@@ -1,36 +1,27 @@
+import type { BoardState } from '@diplomacy/contracts';
 import { ArrowRight, Hand, HandMetal, Ship, X } from 'lucide-react';
 
 import { FLAG_URL } from '../../../assets/flags';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import { Separator } from '../../../components/ui/separator';
-import { type Power, POWER_COLORS, PROVINCE_OWNERS } from '../../map/powers';
-
-type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
-
-const POWER_LABELS: Record<PlayablePower, string> = {
-  england: 'England',
-  france: 'France',
-  germany: 'Germany',
-  italy: 'Italy',
-  austria: 'Austria-Hungary',
-  russia: 'Russia',
-  turkey: 'Turkey',
-};
+import { POWER_COLORS } from '../../map/powers';
+import { POWER_NAMES, type ProvinceFacts, provinceFacts } from '../names';
 
 type Props = {
   provinceId: string;
+  board?: BoardState;
   x: number;
   y: number;
   onClose: () => void;
 };
 
-export function ProvincePopover({ provinceId, x, y, onClose }: Props) {
-  const owner = PROVINCE_OWNERS[provinceId] ?? 'neutral';
-  const playable = owner !== 'neutral' && owner !== 'water' ? (owner as PlayablePower) : null;
-  const flag = playable ? FLAG_URL[playable] : null;
-  const ownerColor = playable ? POWER_COLORS[playable].fill : null;
-  const ownerLabel = playable ? POWER_LABELS[playable] : 'Neutral';
+export function ProvincePopover({ provinceId, board, x, y, onClose }: Props) {
+  const facts = provinceFacts(provinceId, board);
+  const owner = facts?.owner ?? null;
+  const flag = owner ? FLAG_URL[owner] : null;
+  const ownerColor = owner ? POWER_COLORS[owner].fill : null;
+  const standing = facts ? standingOf(facts) : '';
 
   return (
     <div
@@ -57,8 +48,13 @@ export function ProvincePopover({ provinceId, x, y, onClose }: Props) {
               <div className="h-10 w-10 shrink-0 rounded bg-muted ring-1 ring-border" />
             )}
             <div className="flex flex-col">
-              <div className="text-base font-bold text-foreground">{provinceId.toUpperCase()}</div>
-              <div className="text-xs text-muted-foreground">{ownerLabel}</div>
+              <div className="text-base font-bold text-foreground">
+                {facts?.name ?? provinceId.toUpperCase()}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                <span className="font-mono">{provinceId.toUpperCase()}</span>
+                {standing && ` · ${standing}`}
+              </div>
             </div>
           </div>
           <Button
@@ -93,4 +89,11 @@ function ActionButton({ icon, label }: { icon: React.ReactNode; label: string })
       <span>{label}</span>
     </button>
   );
+}
+
+function standingOf(facts: ProvinceFacts): string {
+  if (!facts.supplyCenter) {
+    return facts.kind;
+  }
+  return facts.owner ? `Supply centre of ${POWER_NAMES[facts.owner]}` : 'Unowned supply centre';
 }

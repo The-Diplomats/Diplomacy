@@ -25,21 +25,31 @@ const BoardScene = lazy(() => import('./three/BoardScene.tsx'));
 type Props = {
   zoomPan: ZoomPan;
   onSelectProvince?: (id: string) => void;
+  onHoverProvince?: (id: string | null) => void;
   selectedProvinceId?: string | null;
   tilt?: Tilt;
   board?: BoardState;
 };
 
-export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt, board }: Props) {
+export function MapCanvas({
+  zoomPan,
+  onSelectProvince,
+  onHoverProvince,
+  selectedProvinceId,
+  tilt,
+  board,
+}: Props) {
   const { data } = useMapData();
   const toggles = useLayerToggles();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [internalSelected, setInternalSelected] = useState<string | null>(null);
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const hoveredRef = useRef<string | null>(null);
   const tiltRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const positions = useMemo(() => (data ? piecePositions(data) : {}), [data]);
-  const [sceneFailed, setSceneFailed] = useState(false);
+
   const isControlled = selectedProvinceId !== undefined;
   const handleClick = useCallback(
     (id: string) => {
@@ -50,9 +60,25 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
     },
     [isControlled, onSelectProvince],
   );
+  const handleHoverEnter = useCallback(
+    (id: string) => {
+      hoveredRef.current = id;
+      setHoveredId(id);
+      onHoverProvince?.(id);
+    },
+    [onHoverProvince],
+  );
   const handleHoverLeave = useCallback(
-    (id: string) => setHoveredId((current) => (current === id ? null : current)),
-    [],
+    (id: string) => {
+      // Leaving one province can arrive after entering the next; only the one still hovered clears.
+      if (hoveredRef.current !== id) {
+        return;
+      }
+      hoveredRef.current = null;
+      setHoveredId(null);
+      onHoverProvince?.(null);
+    },
+    [onHoverProvince],
   );
 
   if (!data) {
@@ -136,7 +162,7 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
               <MapProvider data={data} toggles={toggles} board={board}>
                 <MapBoard
                   hoveredId={activeHoverId}
-                  onHoverEnter={setHoveredId}
+                  onHoverEnter={handleHoverEnter}
                   onHoverLeave={handleHoverLeave}
                   onClickProvince={handleClick}
                 />

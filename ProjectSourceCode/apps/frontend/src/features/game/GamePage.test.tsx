@@ -6,7 +6,15 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 
 import { createFakeSocket } from '../../test/fake-socket';
-import { makeGame, makePlayer, problemResponse, signedIn, testUser, worker } from '../../test/msw';
+import {
+  makeGame,
+  makePhase,
+  makePlayer,
+  problemResponse,
+  signedIn,
+  testUser,
+  worker,
+} from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { GamePage } from './GamePage';
 
@@ -128,6 +136,7 @@ describe('GamePage', () => {
     game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
     fake.serverEmit('game:started', { gameId: game.id });
     await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+    await expect.element(page.getByText('Spring 1901')).toBeVisible();
     await board.loaded;
   });
 
@@ -358,6 +367,7 @@ function mockBoard() {
       messagesServed();
       return HttpResponse.json({ messages: [] });
     }),
+    http.get('/api/games/:gameId/phases/current', () => HttpResponse.json(makePhase())),
   );
   return { loaded };
 }

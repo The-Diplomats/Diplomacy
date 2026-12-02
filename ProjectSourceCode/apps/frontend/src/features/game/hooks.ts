@@ -4,10 +4,15 @@ import { useNavigate } from 'react-router';
 
 import { ApiError } from '../../api/client';
 import { joinGame } from '../lobby/api';
-import { cancelGame, getGame, leaveGame, startGame } from './api';
+import { cancelGame, getCurrentPhase, getGame, leaveGame, startGame } from './api';
 
 export function gameQueryKey(gameId: string) {
   return ['games', gameId] as const;
+}
+
+// Under the game's key, so whatever refreshes the game refreshes its phase too.
+export function currentPhaseQueryKey(gameId: string) {
+  return ['games', gameId, 'phase'] as const;
 }
 
 export function cancelGameMutationKey(gameId: string) {
@@ -26,6 +31,15 @@ export function useGame(gameId: string) {
   return useQuery({
     queryKey: gameQueryKey(gameId),
     queryFn: ({ signal }) => getGame(gameId, signal),
+  });
+}
+
+/** The phase in progress; only active games have one. */
+export function useCurrentPhase(gameId: string, active: boolean) {
+  return useQuery({
+    queryKey: currentPhaseQueryKey(gameId),
+    queryFn: ({ signal }) => getCurrentPhase(gameId, signal),
+    enabled: active,
   });
 }
 

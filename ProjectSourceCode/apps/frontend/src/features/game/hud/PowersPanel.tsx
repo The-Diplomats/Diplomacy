@@ -1,9 +1,11 @@
+import type { BoardState } from '@diplomacy/contracts';
 import { Crown } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { FLAG_URL } from '../../../assets/flags';
 import mapThumbnail from '../../../assets/map-thumbnail.webp';
 import { type Power, POWER_COLORS } from '../../map/powers';
+import { POWER_NAMES } from '../names';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -59,9 +61,16 @@ type Props = {
   onSelect: (power: Exclude<Power, 'neutral' | 'water'> | null) => void;
   size?: Size;
   floatHover?: boolean;
+  board?: BoardState;
 };
 
-export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = false }: Props) {
+export function PowersPanel({
+  activePower,
+  onSelect,
+  size = 'sm',
+  floatHover = false,
+  board,
+}: Props) {
   const [hovered, setHovered] = useState(false);
   const activeColor = activePower ? POWER_COLORS[activePower].fill : null;
   const c = SIZE_CLASSES[size];
@@ -122,6 +131,8 @@ export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = f
       >
         {POWERS.map((power) => {
           const active = activePower === power.id;
+          const centers = board ? supplyCentersOf(board, power.id) : null;
+          const out = board ? centers === 0 && !hasUnits(board, power.id) : false;
           return (
             <button
               key={power.id}
@@ -129,20 +140,31 @@ export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = f
               onClick={() => onSelect(active ? null : power.id)}
               className={`group flex h-full flex-col items-center justify-center gap-0.5 rounded transition ${c.tile} ${
                 active ? 'bg-accent' : ''
-              }`}
-              aria-label={power.label}
+              } ${out ? 'opacity-40' : ''}`}
+              aria-label={
+                centers === null
+                  ? POWER_NAMES[power.id]
+                  : `${POWER_NAMES[power.id]}, ${out ? 'out of the game' : supplyCentreCount(centers)}`
+              }
               aria-pressed={active}
             >
-              <img
-                src={FLAG_URL[power.id]}
-                alt=""
-                draggable={false}
-                className={`rounded shadow-sm ring-1 transition ${c.swatch} ${
-                  active
-                    ? 'ring-2 ring-foreground'
-                    : 'ring-border group-hover:ring-2 group-hover:ring-foreground'
-                }`}
-              />
+              <span className="relative">
+                <img
+                  src={FLAG_URL[power.id]}
+                  alt=""
+                  draggable={false}
+                  className={`rounded shadow-sm ring-1 transition ${c.swatch} ${
+                    active
+                      ? 'ring-2 ring-foreground'
+                      : 'ring-border group-hover:ring-2 group-hover:ring-foreground'
+                  }`}
+                />
+                {centers !== null && (
+                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background tabular-nums shadow">
+                    {centers}
+                  </span>
+                )}
+              </span>
               <span className={`${c.label} font-medium text-card-foreground`}>{power.label}</span>
             </button>
           );
@@ -150,4 +172,20 @@ export function PowersPanel({ activePower, onSelect, size = 'sm', floatHover = f
       </div>
     </div>
   );
+}
+
+function supplyCentersOf(board: BoardState, power: PlayablePower): number {
+  return Object.values(board.supplyCenters).filter((owner) => owner === power).length;
+}
+
+// A dislodged unit still has a retreat to order, so its power isn't out yet.
+function hasUnits(board: BoardState, power: PlayablePower): boolean {
+  return (
+    board.units.some((unit) => unit.owner === power) ||
+    board.dislodged.some(({ unit }) => unit.owner === power)
+  );
+}
+
+function supplyCentreCount(count: number): string {
+  return count === 1 ? '1 supply centre' : `${count} supply centres`;
 }
