@@ -1,6 +1,8 @@
-import type { Game, Player, User } from '@diplomacy/contracts';
+import type { Game, Phase, Player, User } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 import { setupWorker } from 'msw/browser';
+
+import { openingBoard } from '../../mocks/opening-board';
 
 /** Starts with no handlers; each test adds the responses it needs with `worker.use`. */
 export const worker = setupWorker();
@@ -44,6 +46,27 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     createdAt: '2026-12-01T12:00:00.000Z',
     private: false,
     currentPhase: null,
+    ...overrides,
+  };
+}
+
+/** The opening phase of a game. */
+export function makePhase(overrides: Partial<Phase> = {}): Phase {
+  return {
+    id: crypto.randomUUID(),
+    gameId: crypto.randomUUID(),
+    phaseType: 'movement',
+    deadlineAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+    resolvedAt: null,
+    boardState: openingBoard(),
+    readiness: {
+      affected: true,
+      ready: false,
+      readyCount: 0,
+      affectedCount: 7,
+      graceActive: false,
+      skipGraceVotes: 0,
+    },
     ...overrides,
   };
 }

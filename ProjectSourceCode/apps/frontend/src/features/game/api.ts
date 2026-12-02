@@ -1,11 +1,13 @@
 import {
   deleteGame as deleteGameRequest,
   type GameDetail,
+  getCurrentPhase as getCurrentPhaseRequest,
   getGameById as getGameByIdRequest,
   getGameDmMessages as getGameDmMessagesRequest,
   getGameMessages as getGameMessagesRequest,
   getGamePlayers as getGamePlayersRequest,
   type Message,
+  type Phase,
   type Player,
   postGameDmMessage as postGameDmMessageRequest,
   postGameLeave as postGameLeaveRequest,
@@ -17,6 +19,10 @@ import { apiClient } from '../../api/client';
 
 export function getGame(gameId: string, signal?: AbortSignal): Promise<GameDetail> {
   return getGameByIdRequest(gameId, { client: apiClient, signal });
+}
+
+export function getCurrentPhase(gameId: string, signal?: AbortSignal): Promise<Phase> {
+  return getCurrentPhaseRequest(gameId, { client: apiClient, signal });
 }
 
 export function startGame(gameId: string): Promise<GameDetail> {

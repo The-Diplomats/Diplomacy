@@ -15,10 +15,15 @@ const PHASE_NAMES: Record<PhaseClock['phaseType'], string> = {
   build: 'Builds',
 };
 
+export function phaseLabel(clock: PhaseClock): string {
+  const { when, phase } = phaseParts(clock);
+  return `${when} · ${phase}`;
+}
+
 // Builds are stored as fall but read as winter, as on the board.
-export function phaseLabel({ year, season, phaseType }: PhaseClock): string {
+export function phaseParts({ year, season, phaseType }: PhaseClock) {
   const seasonName = phaseType === 'build' ? 'Winter' : SEASON_NAMES[season];
-  return `${seasonName} ${year} · ${PHASE_NAMES[phaseType]}`;
+  return { when: `${seasonName} ${year}`, phase: PHASE_NAMES[phaseType] };
 }
 
 export function timeLeft(deadlineAt: string, now: number): string {

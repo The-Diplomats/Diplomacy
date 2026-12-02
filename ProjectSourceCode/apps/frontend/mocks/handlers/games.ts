@@ -4,11 +4,13 @@ import type {
   GameDetail,
   GameList,
   JoinByCodeRequest,
+  Phase,
   Player,
   Power,
 } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 
+import { openingBoard } from '../opening-board';
 import { currentMockUser } from './auth';
 import { problem } from './problem';
 
@@ -115,6 +117,21 @@ export const gamesHandlers = [
       return problem(404, 'Not Found', 'Game not found.');
     }
     return HttpResponse.json(toDetail(entry, user.id));
+  }),
+
+  http.get('/api/games/:gameId/phases/current', ({ params }) => {
+    const user = currentMockUser();
+    if (!user) {
+      return problem(401, 'Unauthorized', 'Not logged in.');
+    }
+    const entry = games.find((candidate) => candidate.game.id === params.gameId);
+    if (!entry || !isSeated(entry, user.id)) {
+      return problem(404, 'Not Found', 'Game not found.');
+    }
+    if (!entry.game.currentPhase) {
+      return problem(404, 'Not Found', 'This game has no phase in progress.');
+    }
+    return HttpResponse.json(openingPhase(entry, entry.game.currentPhase.deadlineAt));
   }),
 
   http.post('/api/games/:gameId/join', ({ params }) => {
@@ -226,6 +243,26 @@ function start(entry: MockGame): void {
     season: 'spring',
     phaseType: 'movement',
     deadlineAt: new Date(Date.now() + DAY).toISOString(),
+  };
+}
+
+// Mock games never resolve a phase, so they stay on the opening board.
+function openingPhase(entry: MockGame, deadlineAt: string): Phase {
+  return {
+    id: entry.game.currentPhase?.id ?? crypto.randomUUID(),
+    gameId: entry.game.id,
+    phaseType: 'movement',
+    deadlineAt,
+    resolvedAt: null,
+    boardState: openingBoard(),
+    readiness: {
+      affected: true,
+      ready: false,
+      readyCount: 0,
+      affectedCount: MAX_PLAYERS,
+      graceActive: false,
+      skipGraceVotes: 0,
+    },
   };
 }
 

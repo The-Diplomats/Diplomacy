@@ -104,6 +104,9 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   and dislodged spot in map coordinates, with an optional `angle` (degrees clockwise from facing west).
 - **Piece models** are `public/models/*.stl`, CC BY-SA 4.0; credit in `public/models/ATTRIBUTIONS.md`. Colours, sizes
   and lights are in `three/style.ts`.
+- **Players see province names, not codes.** Show `locationName()` / `provinceFacts()` from `features/game/names.ts`
+  ("Liverpool", "Bulgaria (East Coast)"), with the code (`LVP`) at most as a small secondary label. Power names come
+  from `POWER_NAMES` there too.
 - **Supply centres take their owner's colour** once a board is passed to `MapCanvas` (`provinceTint` in `powers.ts`);
   other provinces keep their home colour.
 
