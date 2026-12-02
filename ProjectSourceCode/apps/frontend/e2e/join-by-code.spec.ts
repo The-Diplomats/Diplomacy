@@ -2,7 +2,10 @@ import { expect, test } from '@playwright/test';
 
 import { apiUrl, hostCredentials, signIn } from './env';
 
-test('joins a private game from an invite link and lands in it', async ({ page, playwright }) => {
+test('joins a private game from an invite link, waits with the host, then leaves', async ({
+  page,
+  playwright,
+}) => {
   const host = await playwright.request.newContext();
   const signedIn = await host.post(`${apiUrl}/auth/login`, { data: hostCredentials() });
   expect(signedIn.status()).toBe(200);
@@ -20,10 +23,14 @@ test('joins a private game from an invite link and lands in it', async ({ page, 
     );
     await expect(page).toHaveURL(new RegExp(`/game/${game.id}$`));
 
-    const detail = await page.request.get(`${apiUrl}/games/${game.id}`);
-    expect(detail.status()).toBe(200);
-    const { players } = (await detail.json()) as { players: { username: string | null }[] };
-    expect(players.map((player) => player.username)).toContain('e2e_user');
+    const roster = page.getByRole('list', { name: 'Players' });
+    await expect(roster).toContainText('e2e_host');
+    await expect(roster).toContainText('e2e_user');
+    await expect(page.getByText(game.inviteCode)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await page.getByRole('button', { name: 'Leave game' }).click();
+    await expect(page.getByRole('heading', { name: 'Games' })).toBeVisible();
   } finally {
     const cancelled = await host.delete(`${apiUrl}/games/${game.id}`);
     expect.soft(cancelled.status()).toBe(204);

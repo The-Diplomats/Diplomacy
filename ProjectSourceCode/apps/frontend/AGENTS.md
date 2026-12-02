@@ -10,10 +10,11 @@ src/
 ├── App.tsx                 # Router + MapBackdrop + global providers
 ├── main.tsx                # QueryClientProvider, MSW bootstrap
 ├── api/
-│   └── client.ts           # shared fetch wrapper + ApiError (do NOT put endpoints here)
+│   ├── client.ts           # shared fetch wrapper + ApiError (do NOT put endpoints here)
+│   └── socket.ts           # Socket.IO client factory
 ├── features/
 │   ├── auth/               # AuthPanel, AuthGate, forms, useSession + mutation hooks, api.ts
-│   ├── game/               # GamePanel, hud/, phase displays
+│   ├── game/               # GamePage (loads the game), GameBoard, hud/, waiting-room/, chat/, socket/
 │   ├── lobby/              # LobbyPage
 │   ├── map/                # MapBackdrop (shared SVG board)
 │   └── rules/              # Rules page
@@ -48,7 +49,17 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   `queryClient.setQueryData(sessionQueryKey, user)` on success. See `features/auth/useSession.ts`.
 - **Invalidate on realtime events.** On Socket.IO reconnect or `phase:resolved`, call
   `queryClient.invalidateQueries({ queryKey: gameQueryKey(id) })` to refetch authoritative state. (TanStack Query v5
-  dropped the array shorthand — always pass a filters object.)
+  dropped the array shorthand — always pass a filters object.) Every per-game query key starts with `['games', id]` so
+  that one call covers the game, its players and its chat.
+
+## Realtime
+
+- **One socket per game page.** `GameSocketProvider` (`features/game/socket/`) owns it: it connects only for seated
+  players (the server refuses visitors), joins the game's room on every connect and refetches the game after each join,
+  and handles the lifecycle events (`players:changed`, `game:started`, `game:cancelled`). Features listen through
+  `useGameSocket()` and remove their listeners on cleanup. Never call `createGameSocket()` from a feature.
+- **Tests never open a real socket.** `renderWithProviders(ui, { socket })` takes a `createFakeSocket()` from
+  `src/test/fake-socket.ts`, which records joins and plays server events, reconnects and a reconnect that gives up.
 
 ## Auth flow
 
@@ -76,6 +87,8 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   through overlays.
 - **Overlays set `pointer-events-none`** on their outermost wrapper so clicks fall through to the map. See `AuthPanel`
   for the pattern.
+- **Game routes draw their own board**, so the backdrop is off under `/game/*`. A page there that isn't the board (the
+  waiting room, "Game not found") calls `useBlurredBackdrop()` to keep the map behind it.
 - **Interactive elements inside the overlay** use `pointer-events-auto` locally.
 - **Map interaction uses event delegation** — one `onClick` on the SVG root reads
   `event.target.closest('[data-province]')?.dataset.province` and dispatches to the Zustand store.
@@ -124,9 +137,11 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   store.
 - **Test harness in `src/test/`.** `setup.ts` starts an MSW worker with no handlers and loads `index.css` (so overlays
   and hit-testing behave as in the app); each test adds what it needs with `worker.use(...)`, and unhandled requests
-  fail the test. `msw.ts` has `signedIn()`, `makeGame()` and `problemResponse()`; `render.tsx`'s
-  `renderWithProviders(ui, { route, path })` gives a fresh `QueryClient` (no retries) and a router whose `/game/:id` and
-  `/lobby` show marker pages, so a test can assert where a click led.
+  fail the test. Each test unmounts when it ends, so nothing it rendered keeps making requests into the next one.
+  `msw.ts` has `signedIn()`, `makeGame()`, `makePlayer()` and `problemResponse()`; `render.tsx`'s
+  `renderWithProviders(ui, { route, path, socket })` gives a fresh `QueryClient` (no retries), the game socket (a fake
+  from `fake-socket.ts`) and a router whose `/game/:id` and other paths show marker pages, so a test can assert where a
+  click led.
 - **New test-only dependencies go in `optimizeDeps.include`** (`vitest.config.ts`). One Vite only discovers mid-run
   reloads the page, which loads React twice and fails the running test.
 - **Failed queries don't retry a 4xx** (`shouldRetryQuery` in `api/errors.ts`): retrying a 429 digs the limit deeper.

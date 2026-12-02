@@ -29,7 +29,7 @@ import {
   useMyPlayer,
   useSendDm,
   useSendMessage,
-} from '../useChat';
+} from '../chat/queries';
 import { ConversationList, displayName, playerName } from './ConversationList';
 
 function formatTime(isoString: string): string {

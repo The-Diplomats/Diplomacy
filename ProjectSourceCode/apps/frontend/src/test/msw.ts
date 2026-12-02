@@ -1,4 +1,4 @@
-import type { Game, User } from '@diplomacy/contracts';
+import type { Game, Player, User } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 import { setupWorker } from 'msw/browser';
 
@@ -17,6 +17,19 @@ export function signedIn(user: User = testUser) {
 
 export function problemResponse(status: number, detail: string) {
   return HttpResponse.json({ type: 'about:blank', title: 'Error', status, detail }, { status });
+}
+
+export function makePlayer(overrides: Partial<Player> = {}): Player {
+  return {
+    id: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    username: 'someone',
+    power: null,
+    isAi: false,
+    afkCounter: 0,
+    locked: false,
+    ...overrides,
+  };
 }
 
 export function makeGame(overrides: Partial<Game> = {}): Game {

@@ -2,6 +2,7 @@
 import '../index.css';
 
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { cleanup } from 'vitest-browser-react';
 
 import { worker } from './msw';
 
@@ -18,7 +19,10 @@ beforeAll(async () => {
   await worker.start({ quiet: true, onUnhandledFrame: 'error' });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // vitest-browser-react only unmounts before the next test, which would leave this test's page
+  // making requests after its handlers are gone.
+  await cleanup();
   worker.resetHandlers();
   const missed = unhandledApiRequests.splice(0);
   if (missed.length > 0) {

@@ -5,6 +5,8 @@ import { Themed } from '../../components/Themed';
 import { useZoomPan } from '../map/hooks/useZoomPan';
 import { MapCanvas } from '../map/MapCanvas';
 import type { Power } from '../map/powers';
+import { useLiveChat } from './chat/live';
+import { useUnreadCounts } from './chat/unread';
 import { AppsDrawer } from './hud/AppsDrawer';
 import { ChatDrawer } from './hud/ChatDrawer';
 import { ChatToggle } from './hud/ChatToggle';
@@ -18,7 +20,6 @@ import { ProvincePopover } from './hud/ProvincePopover';
 import { UserMenu } from './hud/UserMenu';
 import { ZoomControls } from './hud/ZoomControls';
 import { HUDSlot } from './HUDSlot';
-import { useLiveGameMessages, useUnreadCounts } from './useChat';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -30,7 +31,7 @@ export function HUDLayout() {
   const [chatView, setChatView] = useState<'thread' | 'list'>('list');
   const [participantId, setParticipantId] = useState<string | null>(null);
   const { id: gameId = '' } = useParams();
-  useLiveGameMessages(gameId);
+  useLiveChat(gameId);
 
   // activeParticipantId is the conversation opened on the screen right now (undefined if there isn't one)
   const activeParticipantId = chatOpen && chatView === 'thread' ? participantId : undefined;

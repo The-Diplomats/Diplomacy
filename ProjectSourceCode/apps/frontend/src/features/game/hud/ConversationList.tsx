@@ -1,7 +1,8 @@
 import type { Message, Player } from '@diplomacy/contracts';
 
 import { POWER_COLORS } from '../../map/powers';
-import { conversationKey, useLatestMessage } from '../useChat';
+import { useLatestMessage } from '../chat/queries';
+import { conversationKey } from '../chat/unread';
 
 export function playerName(player: Player): string {
   return displayName(player.username, player.power);

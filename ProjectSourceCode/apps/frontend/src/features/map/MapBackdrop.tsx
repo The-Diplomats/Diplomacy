@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router';
 
+import { useBackdropRequested } from './backdrop.ts';
 import { MAP_EXTENSION_LEFT, MAP_EXTENSION_X, MAP_EXTENSION_Y } from './constants.ts';
 import { useLayerToggles } from './hooks/useLayerToggles.ts';
 import { useZoomPan } from './hooks/useZoomPan.ts';
@@ -14,17 +15,18 @@ const BLURRED_ROUTES = ['/lobby', '/rules', '/join'];
 const BACKDROP_BLUR = 'blur(8px)';
 
 // Fullscreen Deluxe-styled map backdrop for non-game pages (login, lobby, etc). Zoom + drag-pan
-// via useZoomPan. Hidden on /game/* routes where MapCanvas takes over.
+// via useZoomPan. Hidden on /game/* routes where MapCanvas takes over, unless a page asks for it.
 export function MapBackdrop() {
   const { data } = useMapData();
   const location = useLocation();
   const toggles = useLayerToggles();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const zoomPan = useZoomPan();
+  const requested = useBackdropRequested();
   const isGameRoute = location.pathname.startsWith('/game/');
-  const blurred = BLURRED_ROUTES.some((route) => location.pathname.startsWith(route));
+  const blurred = requested || BLURRED_ROUTES.some((route) => location.pathname.startsWith(route));
 
-  if (isGameRoute || !data) {
+  if ((isGameRoute && !requested) || !data) {
     return null;
   }
 
