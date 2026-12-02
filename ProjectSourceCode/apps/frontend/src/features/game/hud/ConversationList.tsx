@@ -7,6 +7,11 @@ export function playerName(player: Player): string {
   return displayName(player.username, player.power);
 }
 
+export function displayName(username: string | null, power: string | null): string {
+  const name = username ?? 'AI';
+  return power ? `${name} (${power.charAt(0).toUpperCase()}${power.slice(1)})` : name;
+}
+
 type RowProps = {
   gameId: string;
   participantId: string | null;
@@ -31,7 +36,7 @@ function ConversationRow({
   onClick,
 }: RowProps) {
   const latest = useLatestMessage(gameId, participantId);
-  const subtitle = latest ? previewText(latest, myPlayerId) : detail;
+  const subtitle = latest ? previewText(latest, myPlayerId, participantId === null) : detail;
   return (
     <button
       type="button"
@@ -101,7 +106,7 @@ export function ConversationList({ gameId, players, myPlayerId, unread, onSelect
           myPlayerId={myPlayerId}
           key={player.id}
           label={playerName(player)}
-          detail={player.power ?? 'No power assigned yet'}
+          detail="No messages yet"
           color={POWER_COLORS[player.power ?? 'neutral'].fill}
           initials={playerName(player).slice(0, 2).toUpperCase()}
           onClick={() => onSelect(player.id)}
@@ -112,18 +117,23 @@ export function ConversationList({ gameId, players, myPlayerId, unread, onSelect
   );
 }
 
-export function displayName(username: string | null, power: string | null): string {
-  if (username) {
-    return username;
-  }
-  return power ? `AI (${power})` : 'AI';
+function previewText(message: Message, myPlayerId: string | undefined, isPublic: boolean): string {
+  const firstLine = message.text.split('\n')[0] ?? '';
+  return `${previewSender(message, myPlayerId, isPublic)}: ${firstLine}`;
 }
 
-function previewText(message: Message, myPlayerId: string | undefined): string {
-  const sender =
-    message.fromPlayerId === myPlayerId
-      ? 'You'
-      : displayName(message.fromUsername, message.fromPower);
-  const firstLine = message.text.split('\n')[0] ?? '';
-  return `${sender}: ${firstLine}`;
+function previewSender(
+  message: Message,
+  myPlayerId: string | undefined,
+  isPublic: boolean,
+): string {
+  if (message.fromPlayerId === myPlayerId) {
+    return 'You';
+  }
+  // Power is not needed in the chat preview of a private message with a human player because
+  // the power is in the chat title and preview space is preciously small
+  if (message.fromUsername && !isPublic) {
+    return message.fromUsername;
+  }
+  return displayName(message.fromUsername, message.fromPower);
 }
