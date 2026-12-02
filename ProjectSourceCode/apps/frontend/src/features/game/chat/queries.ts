@@ -68,16 +68,6 @@ export function useDmThread(gameId: string, participantId: string | null) {
   });
 }
 
-export function useLatestMessage(
-  gameId: string,
-  participantId: string | null,
-): Message | undefined {
-  const publicThread = useGameMessages(gameId);
-  const dmThread = useDmThread(gameId, participantId);
-  const messages = participantId === null ? publicThread.data : dmThread.data;
-  return messages?.at(-1);
-}
-
 export function useSendDm(gameId: string) {
   const queryClient = useQueryClient();
   return useMutation({
