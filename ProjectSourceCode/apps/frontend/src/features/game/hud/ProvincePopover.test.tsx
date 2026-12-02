@@ -30,4 +30,11 @@ describe('ProvincePopover', () => {
     );
     await expect.element(clyde.getByText('CLY · Coastal')).toBeInTheDocument();
   });
+
+  test("doesn't call a centre unowned before the board has loaded", async () => {
+    const view = await render(<ProvincePopover provinceId="lvp" x={0} y={0} onClose={() => {}} />);
+    await expect
+      .element(view.getByText('LVP · Supply centre', { exact: true }))
+      .toBeInTheDocument();
+  });
 });

@@ -1,4 +1,4 @@
-import type { GameDetail } from '@diplomacy/contracts';
+import type { GameDetail, Phase } from '@diplomacy/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
@@ -116,7 +116,7 @@ describe('GamePage', () => {
     await inRoom(fake, game.id);
   });
 
-  test('refreshes the roster when players change, and opens the board when the game starts', async () => {
+  test('refreshes the roster as players change, opens the board when the game starts, and moves on when a phase resolves', async () => {
     const game = mockGame({
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
       players: [host, me],
@@ -138,6 +138,18 @@ describe('GamePage', () => {
     await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await expect.element(page.getByText('Spring 1901')).toBeVisible();
     await board.loaded;
+
+    const { readiness, ...next } = makePhase({
+      boardState: { ...makePhase().boardState, season: 'fall' },
+    });
+    board.setPhase({ ...next, readiness });
+    fake.serverEmit('phase:resolved', {
+      gameId: game.id,
+      resolvedPhaseId: crypto.randomUUID(),
+      results: {},
+      nextPhase: next,
+    });
+    await expect.element(page.getByText('Fall 1901')).toBeVisible();
   });
 
   test('sends everyone back to the lobby when the game is cancelled', async () => {
@@ -352,6 +364,7 @@ function mockGame(initial: GameDetail) {
 
 /** Serves what the board asks for once it mounts; `loaded` settles when it has asked for both. */
 function mockBoard() {
+  let phase = makePhase();
   let playersServed = () => {};
   let messagesServed = () => {};
   const loaded = Promise.all([
@@ -367,7 +380,12 @@ function mockBoard() {
       messagesServed();
       return HttpResponse.json({ messages: [] });
     }),
-    http.get('/api/games/:gameId/phases/current', () => HttpResponse.json(makePhase())),
+    http.get('/api/games/:gameId/phases/current', () => HttpResponse.json(phase)),
   );
-  return { loaded };
+  return {
+    loaded,
+    setPhase(next: Phase) {
+      phase = next;
+    },
+  };
 }

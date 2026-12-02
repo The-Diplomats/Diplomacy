@@ -62,6 +62,7 @@ export function GameSocketProvider({ gameId, seated, children }: Props) {
     socket.on('disconnect', onDisconnect);
     socket.on('players:changed', refetchGame);
     socket.on('game:started', refetchGame);
+    socket.on('phase:resolved', refetchGame);
     socket.on('game:cancelled', leaveCancelledGame);
     socket.io.on('reconnect_failed', reportLostConnection);
     socket.connect();
@@ -71,6 +72,7 @@ export function GameSocketProvider({ gameId, seated, children }: Props) {
       socket.off('disconnect', onDisconnect);
       socket.off('players:changed', refetchGame);
       socket.off('game:started', refetchGame);
+      socket.off('phase:resolved', refetchGame);
       socket.off('game:cancelled', leaveCancelledGame);
       socket.io.off('reconnect_failed', reportLostConnection);
       socket.disconnect();

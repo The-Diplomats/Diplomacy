@@ -21,7 +21,7 @@ export function ProvincePopover({ provinceId, board, x, y, onClose }: Props) {
   const owner = facts?.owner ?? null;
   const flag = owner ? FLAG_URL[owner] : null;
   const ownerColor = owner ? POWER_COLORS[owner].fill : null;
-  const standing = facts ? standingOf(facts) : '';
+  const standing = facts ? standingOf(facts, board !== undefined) : '';
 
   return (
     <div
@@ -91,9 +91,13 @@ function ActionButton({ icon, label }: { icon: React.ReactNode; label: string })
   );
 }
 
-function standingOf(facts: ProvinceFacts): string {
+// Without a board, who holds a centre isn't known, so it isn't called unowned.
+function standingOf(facts: ProvinceFacts, boardLoaded: boolean): string {
   if (!facts.supplyCenter) {
     return facts.kind;
+  }
+  if (!boardLoaded) {
+    return 'Supply centre';
   }
   return facts.owner ? `Supply centre of ${POWER_NAMES[facts.owner]}` : 'Unowned supply centre';
 }
