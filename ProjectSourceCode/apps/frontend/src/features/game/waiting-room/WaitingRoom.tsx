@@ -6,6 +6,7 @@ import { Themed } from '../../../components/Themed';
 import { Card } from '../../../components/ui/card';
 import { Separator } from '../../../components/ui/separator';
 import { useBlurredBackdrop } from '../../map/backdrop';
+import type { ExitAction } from '../hooks';
 import { InviteBox } from './InviteBox';
 import { Roster } from './Roster';
 import { WaitingRoomActions } from './WaitingRoomActions';
@@ -14,9 +15,10 @@ type Props = {
   detail: GameDetail;
   seated: boolean;
   viewerId: string | undefined;
+  exits: { leave: ExitAction; cancel: ExitAction };
 };
 
-export function WaitingRoom({ detail, seated, viewerId }: Props) {
+export function WaitingRoom({ detail, seated, viewerId, exits }: Props) {
   useBlurredBackdrop();
   const { game, players } = detail;
 
@@ -52,7 +54,7 @@ export function WaitingRoom({ detail, seated, viewerId }: Props) {
 
         <Separator />
 
-        <WaitingRoomActions detail={detail} seated={seated} viewerId={viewerId} />
+        <WaitingRoomActions detail={detail} seated={seated} viewerId={viewerId} exits={exits} />
       </Card>
     </Themed>
   );

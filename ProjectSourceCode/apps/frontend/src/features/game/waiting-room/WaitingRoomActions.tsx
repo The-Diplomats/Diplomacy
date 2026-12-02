@@ -1,19 +1,19 @@
 import type { GameDetail } from '@diplomacy/contracts';
 import { useId } from 'react';
-import { useNavigate } from 'react-router';
 
 import { problemMessage } from '../../../api/errors';
 import { Button } from '../../../components/ui/button';
-import { useCancelGame, useJoinWaitingGame, useLeaveGame, useStartGame } from '../hooks';
+import { type ExitAction, useJoinWaitingGame, useStartGame } from '../hooks';
 import { ConfirmButton } from './ConfirmButton';
 
 type Props = {
   detail: GameDetail;
   seated: boolean;
   viewerId: string | undefined;
+  exits: { leave: ExitAction; cancel: ExitAction };
 };
 
-export function WaitingRoomActions({ detail, seated, viewerId }: Props) {
+export function WaitingRoomActions({ detail, seated, viewerId, exits }: Props) {
   const { game, players } = detail;
   const needed = Math.max(0, game.minPlayers - game.playerCount);
   const creatorName = players.find((player) => player.userId === game.createdByUserId)?.username;
@@ -22,7 +22,7 @@ export function WaitingRoomActions({ detail, seated, viewerId }: Props) {
     return <JoinAction gameId={game.id} />;
   }
   if (game.createdByUserId === viewerId) {
-    return <CreatorActions gameId={game.id} needed={needed} />;
+    return <CreatorActions gameId={game.id} needed={needed} cancel={exits.cancel} />;
   }
   return (
     <div className="flex items-center justify-between gap-3">
@@ -31,7 +31,17 @@ export function WaitingRoomActions({ detail, seated, viewerId }: Props) {
           ? `Needs ${morePlayers(needed)} before ${creatorName ?? 'the creator'} can start.`
           : `Waiting for ${creatorName ?? 'the creator'} to start.`}
       </p>
-      <LeaveAction gameId={game.id} />
+      <ConfirmButton
+        label="Leave"
+        title="Leave this game?"
+        description="Your seat opens up again and the messages you sent are deleted."
+        confirmLabel="Leave game"
+        dismissLabel="Stay"
+        pending={exits.leave.isPending}
+        error={exits.leave.error}
+        onConfirm={exits.leave.run}
+        onReset={exits.leave.reset}
+      />
     </div>
   );
 }
@@ -52,10 +62,16 @@ function JoinAction({ gameId }: { gameId: string }) {
   );
 }
 
-function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) {
+function CreatorActions({
+  gameId,
+  needed,
+  cancel,
+}: {
+  gameId: string;
+  needed: number;
+  cancel: ExitAction;
+}) {
   const start = useStartGame(gameId);
-  const cancel = useCancelGame(gameId);
-  const backToLobby = useBackToLobby();
   const hintId = useId();
   return (
     <div className="flex flex-col gap-2">
@@ -73,7 +89,7 @@ function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) 
           dismissLabel="Keep game"
           pending={cancel.isPending}
           error={cancel.error}
-          onConfirm={() => cancel.mutate(undefined, { onSuccess: backToLobby })}
+          onConfirm={cancel.run}
           onReset={cancel.reset}
         />
         <div className="flex items-center gap-3">
@@ -91,30 +107,6 @@ function CreatorActions({ gameId, needed }: { gameId: string; needed: number }) 
       </div>
     </div>
   );
-}
-
-function LeaveAction({ gameId }: { gameId: string }) {
-  const leave = useLeaveGame(gameId);
-  const backToLobby = useBackToLobby();
-  return (
-    <ConfirmButton
-      label="Leave"
-      title="Leave this game?"
-      description="Your seat opens up again and the messages you sent are deleted."
-      confirmLabel="Leave game"
-      dismissLabel="Stay"
-      pending={leave.isPending}
-      error={leave.error}
-      onConfirm={() => leave.mutate(undefined, { onSuccess: backToLobby })}
-      onReset={leave.reset}
-    />
-  );
-}
-
-// Given to `mutate`, so it only runs while this page is up; once it's gone, the player is elsewhere.
-function useBackToLobby() {
-  const navigate = useNavigate();
-  return () => navigate('/lobby', { replace: true });
 }
 
 function morePlayers(count: number): string {

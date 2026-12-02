@@ -4,13 +4,14 @@ import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSession } from '../auth/useSession';
 import { GameBoard } from './GameBoard';
 import { GameUnavailable } from './GameUnavailable';
-import { isGone, isSeated, useGame } from './hooks';
+import { isGone, isSeated, useGame, useGameExits } from './hooks';
 import { GameSocketProvider } from './socket/GameSocketProvider';
 import { WaitingRoom } from './waiting-room/WaitingRoom';
 
 export function GamePage() {
   const { id: gameId = '' } = useParams();
   const game = useGame(gameId);
+  const exits = useGameExits(gameId);
   const { data: session } = useSession();
 
   if (game.isPending) {
@@ -25,7 +26,7 @@ export function GamePage() {
   return (
     <GameSocketProvider key={gameId} gameId={gameId} seated={seated}>
       {game.data.game.status === 'forming' ? (
-        <WaitingRoom detail={game.data} seated={seated} viewerId={session?.id} />
+        <WaitingRoom detail={game.data} seated={seated} viewerId={session?.id} exits={exits} />
       ) : (
         <GameBoard />
       )}

@@ -1,4 +1,5 @@
 import type { GameDetail } from '@diplomacy/contracts';
+import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -158,6 +159,42 @@ describe('GamePage', () => {
 
     await expect.element(page.getByText('Now at /lobby')).toBeVisible();
   });
+
+  test.each([
+    { kind: 'public', shownMidLeave: 'Join game' },
+    { kind: 'private', shownMidLeave: 'Game not found' },
+  ])(
+    'still goes to the lobby when a refetch sees the $kind seat gone before the leave returns',
+    async ({ kind, shownMidLeave }) => {
+      const game = mockGame({
+        game: makeGame({
+          createdByUserId: host.userId,
+          playerCount: 2,
+          private: kind === 'private',
+        }),
+        players: [host, me],
+      });
+      const rendered: { queryClient?: QueryClient } = {};
+      worker.use(
+        http.post('/api/games/:gameId/leave', async () => {
+          if (kind === 'private') {
+            game.remove();
+          } else {
+            game.set({ game: { ...game.detail.game, playerCount: 1 }, players: [host] });
+          }
+          await rendered.queryClient?.refetchQueries({ queryKey: ['games', game.id], exact: true });
+          await expect.element(page.getByText(shownMidLeave)).toBeVisible();
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      rendered.queryClient = (await renderGame(game.id)).queryClient;
+
+      await page.getByRole('button', { name: 'Leave' }).click();
+      await page.getByRole('button', { name: 'Leave game' }).click();
+
+      await expect.element(page.getByText('Now at /lobby')).toBeVisible();
+    },
+  );
 
   test('reloads the game after a reconnect, and says when reconnecting gives up', async () => {
     const game = mockGame({ game: makeGame(), players: [me] });

@@ -1,5 +1,6 @@
 import type { GameDetail } from '@diplomacy/contracts';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
 
 import { ApiError } from '../../api/client';
 import { joinGame } from '../lobby/api';
@@ -46,12 +47,32 @@ export function useStartGame(gameId: string) {
   });
 }
 
-export function useLeaveGame(gameId: string) {
-  return useExitGame(gameId, leaveGame);
-}
+export type ExitAction = {
+  run: () => void;
+  isPending: boolean;
+  error: Error | null;
+  reset: () => void;
+};
 
-export function useCancelGame(gameId: string) {
-  return useExitGame(gameId, cancelGame, cancelGameMutationKey(gameId));
+// Held by the game page, not its buttons: a refetch can swap the buttons out, or the whole waiting
+// room once the game 404s, before the reply lands. A reply that arrives after the player has left
+// the page navigates nowhere.
+export function useGameExits(gameId: string): { leave: ExitAction; cancel: ExitAction } {
+  const leave = useExitGame(gameId, leaveGame);
+  const cancel = useExitGame(gameId, cancelGame, cancelGameMutationKey(gameId));
+  const navigate = useNavigate();
+
+  function exitAction(mutation: typeof leave): ExitAction {
+    return {
+      run: () =>
+        mutation.mutate(undefined, { onSuccess: () => navigate('/lobby', { replace: true }) }),
+      isPending: mutation.isPending,
+      error: mutation.error,
+      reset: mutation.reset,
+    };
+  }
+
+  return { leave: exitAction(leave), cancel: exitAction(cancel) };
 }
 
 function useExitGame(
@@ -68,7 +89,7 @@ function useExitGame(
   });
 }
 
-// A poll already in flight would land after this and put back the game as it was before.
+// A refetch already in flight would land after this and put back the game as it was before.
 async function replaceGame(queryClient: QueryClient, detail: GameDetail) {
   const queryKey = gameQueryKey(detail.game.id);
   await queryClient.cancelQueries({ queryKey, exact: true });
