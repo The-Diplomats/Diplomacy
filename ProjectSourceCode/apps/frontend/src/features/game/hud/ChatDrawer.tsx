@@ -30,7 +30,7 @@ import {
   useSendDm,
   useSendMessage,
 } from '../useChat';
-import { ConversationList, playerName } from './ConversationList';
+import { ConversationList, displayName, playerName } from './ConversationList';
 
 function formatTime(isoString: string): string {
   return new Date(isoString).toLocaleTimeString([], {
@@ -139,6 +139,7 @@ export function ChatDrawer({
 
       {view === 'list' ? (
         <ConversationList
+          gameId={gameId}
           players={players}
           myPlayerId={myPlayer?.id}
           unread={unreadByConversation}
@@ -161,9 +162,7 @@ export function ChatDrawer({
                   {messages.map((message) => {
                     const self = message.fromUsername === session?.username;
                     const color = POWER_COLORS[message.fromPower ?? 'neutral'].fill;
-                    const sender =
-                      message.fromUsername ??
-                      (message.fromPower ? `AI: (${message.fromPower})` : 'AI');
+                    const sender = displayName(message.fromUsername, message.fromPower);
                     const time = formatTime(message.createdAt);
                     return (
                       <MessageScrollerItem key={message.id} messageId={message.id}>
