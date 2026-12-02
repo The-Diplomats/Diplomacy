@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { ApiError } from './client';
-import { problemMessage, shouldRetryQuery } from './errors';
+import { isRetryable, problemMessage, shouldRetryQuery } from './errors';
 
 describe('problemMessage', () => {
   test("shows the server's detail, falling back to its title", () => {
@@ -14,6 +14,15 @@ describe('problemMessage', () => {
   test('explains a bare 429 and a network failure', () => {
     expect(problemMessage(new ApiError(429))).toMatch(/Too many requests/);
     expect(problemMessage(new TypeError('Failed to fetch'))).toMatch(/Couldn't reach the server/);
+  });
+});
+
+describe('isRetryable', () => {
+  test('offers a retry for server, network and rate limit failures only', () => {
+    expect(isRetryable(new ApiError(503))).toBe(true);
+    expect(isRetryable(new TypeError('Failed to fetch'))).toBe(true);
+    expect(isRetryable(new ApiError(429))).toBe(true);
+    expect(isRetryable(new ApiError(404))).toBe(false);
   });
 });
 

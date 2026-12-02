@@ -1,6 +1,8 @@
-import type { CreateGameRequest } from '@diplomacy/contracts';
+import type { CreateGameRequest, Game } from '@diplomacy/contracts';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
+import { problemMessage } from '../../api/errors';
 import { createGame, joinGame, joinGameByCode, listGames } from './api';
 
 export type LobbyScope = 'mine' | 'open';
@@ -36,11 +38,15 @@ export function useCreateGame() {
   });
 }
 
-// A failed join (full, started, cancelled) also means the list on screen is out of date.
+// A failed join (full, started, cancelled) also means the list on screen is out of date. That
+// refetch can remove the card that asked, so the hook reports the failure, not the card.
 export function useJoinGame() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (gameId: string) => joinGame(gameId),
+    mutationFn: (game: Game) => joinGame(game.id),
+    onError: (error, game) => {
+      toast.error(`Couldn't join ${game.name}`, { description: problemMessage(error) });
+    },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
     },
@@ -51,7 +57,7 @@ export function useJoinGameByCode() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (inviteCode: string) => joinGameByCode(inviteCode),
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: lobbyListsQueryKey });
     },
   });

@@ -15,6 +15,11 @@ export function problemMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+// Unlike shouldRetryQuery, a 429 counts: the player has waited by the time they press retry.
+export function isRetryable(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 500 || error.status === 429;
+}
+
 // A 4xx won't change on retry, and retrying a 429 only digs the rate limit deeper.
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError && error.status < 500) {

@@ -40,21 +40,12 @@ export function GameList({ scope, state, emptyAction }: Props) {
       </div>
     );
   }
-  if (list.isError) {
-    return (
-      <Alert variant="destructive" className="bg-card/95">
-        <AlertDescription className="flex items-center justify-between gap-3 text-destructive">
-          <span>{problemMessage(list.error)}</span>
-          <Button size="sm" variant="outline" onClick={() => list.refetch()}>
-            Try again
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
+  if (!list.data) {
+    return <ListError error={list.error} onRetry={() => list.refetch()} />;
   }
 
   const games = list.data.pages.flatMap((page) => page.games);
-  if (games.length === 0) {
+  if (games.length === 0 && !list.isError) {
     return <EmptyState scope={scope} state={state} action={emptyAction} />;
   }
   return (
@@ -62,7 +53,13 @@ export function GameList({ scope, state, emptyAction }: Props) {
       {games.map((game) => (
         <GameCard key={game.id} game={game} now={now} joinable={scope === 'open'} />
       ))}
-      {list.hasNextPage && (
+      {list.isError && (
+        <ListError
+          error={list.error}
+          onRetry={() => (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+        />
+      )}
+      {list.hasNextPage && !list.isFetchNextPageError && (
         <Button
           variant="outline"
           className="self-center bg-card/95"
@@ -73,6 +70,19 @@ export function GameList({ scope, state, emptyAction }: Props) {
         </Button>
       )}
     </div>
+  );
+}
+
+function ListError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <Alert variant="destructive" className="bg-card/95">
+      <AlertDescription className="flex items-center justify-between gap-3 text-destructive">
+        <span>{problemMessage(error)}</span>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

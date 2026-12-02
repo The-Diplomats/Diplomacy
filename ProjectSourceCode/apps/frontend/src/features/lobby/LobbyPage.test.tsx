@@ -120,6 +120,32 @@ describe('LobbyPage', () => {
     await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  test('keeps the loaded games when the next page fails, and retries that page', async () => {
+    mockLists({
+      'mine:ongoing:': { games: [makeGame({ name: 'First page' })], nextCursor: 'cursor-1' },
+      'mine:ongoing:cursor-1': { games: [makeGame({ name: 'Second page' })], nextCursor: null },
+    });
+    let serverDown = true;
+    worker.use(
+      http.get('/api/games', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        if (serverDown && cursor === 'cursor-1') {
+          return problemResponse(503, 'The server is busy.');
+        }
+      }),
+    );
+    await renderLobby();
+
+    await page.getByRole('button', { name: 'Load more' }).click();
+
+    await expect.element(page.getByText('The server is busy.')).toBeVisible();
+    await expect.element(page.getByText('First page')).toBeVisible();
+    serverDown = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(page.getByText('Second page')).toBeVisible();
+    await expect.element(page.getByText('The server is busy.')).not.toBeInTheDocument();
+  });
+
   test("shows the server's reason when the list is rate limited", async () => {
     worker.use(
       signedIn(),

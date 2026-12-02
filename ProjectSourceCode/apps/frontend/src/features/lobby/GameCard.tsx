@@ -2,9 +2,7 @@ import type { Game } from '@diplomacy/contracts';
 import { Lock, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { toast } from 'sonner';
 
-import { problemMessage } from '../../api/errors';
 import mapThumbnail from '../../assets/map-thumbnail.webp';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -102,7 +100,6 @@ function CardFooterText({ game, now }: { game: Game; now: number }): ReactNode {
   );
 }
 
-// A failed join refreshes the list, which can remove this card, so the reason goes in a toast.
 function JoinButton({ game }: { game: Game }) {
   const navigate = useNavigate();
   const join = useJoinGame();
@@ -111,15 +108,7 @@ function JoinButton({ game }: { game: Game }) {
       size="sm"
       aria-label={`Join ${game.name}`}
       disabled={join.isPending}
-      onClick={() =>
-        join.mutate(game.id, {
-          onSuccess: () => navigate(`/game/${game.id}`),
-          onError: (error) =>
-            toast.error(`Couldn't join ${game.name}`, {
-              description: problemMessage(error),
-            }),
-        })
-      }
+      onClick={() => join.mutate(game, { onSuccess: () => navigate(`/game/${game.id}`) })}
     >
       Join
     </Button>
