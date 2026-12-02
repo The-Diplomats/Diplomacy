@@ -2,7 +2,7 @@ import type { BoardState } from '@diplomacy/contracts';
 import { http, HttpResponse, passthrough } from 'msw';
 import { useState } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 
 import { worker } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
@@ -77,8 +77,19 @@ describe('MapCanvas pieces', () => {
       }
     };
     requestAnimationFrame(watch);
+    // Events rather than real hovers: on a slow runner each hover waits on frames drawn in software.
+    let previous: Element | null = null;
     for (const id of ['bur', 'par', 'pic', 'bel', 'hol', 'ruh', 'mun', 'bur']) {
-      await userEvent.hover(document.querySelector(`path#${id}`)!, { force: true });
+      const province = document.querySelector(`path#${id}`)!;
+      if (previous) {
+        previous.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: province }),
+        );
+      } else {
+        province.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      }
+      previous = province;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     }
     watching = false;
 
