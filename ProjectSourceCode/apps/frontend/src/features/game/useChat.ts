@@ -83,6 +83,7 @@ export function useLiveGameMessages(gameId: string): void {
       }
     });
 
+    // A player leaving means their chat is deleted, so messages get refetched
     socket.on('players:changed', () => {
       void queryClient.invalidateQueries({ queryKey: gamePlayersQueryKey(gameId) });
       void queryClient.invalidateQueries({ queryKey: gameMessagesQueryKey(gameId) });

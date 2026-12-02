@@ -1,27 +1,37 @@
-import type { Player } from '@diplomacy/contracts';
+import type { Message, Player } from '@diplomacy/contracts';
 
 import { POWER_COLORS } from '../../map/powers';
-import { conversationKey } from '../useChat';
+import { conversationKey, useLatestMessage } from '../useChat';
 
-/** Displays the name for a seat, which is the username
- * or AI: (power) for AI players */
 export function playerName(player: Player): string {
-  if (player.username) {
-    return player.username;
-  }
-  return player.power ? `AI: (${player.power})` : 'AI';
+  return displayName(player.username, player.power);
 }
 
 type RowProps = {
+  gameId: string;
+  participantId: string | null;
+  myPlayerId: string | undefined;
   label: string;
   detail: string;
   color: string;
   initials: string;
-  onClick: () => void;
   unread: number;
+  onClick: () => void;
 };
 
-function ConversationRow({ label, detail, color, initials, unread, onClick }: RowProps) {
+function ConversationRow({
+  gameId,
+  participantId,
+  myPlayerId,
+  label,
+  detail,
+  color,
+  initials,
+  unread,
+  onClick,
+}: RowProps) {
+  const latest = useLatestMessage(gameId, participantId);
+  const subtitle = latest ? previewText(latest, myPlayerId) : detail;
   return (
     <button
       type="button"
@@ -36,7 +46,7 @@ function ConversationRow({ label, detail, color, initials, unread, onClick }: Ro
       </div>
       <div className="flex min-w-0 flex-col">
         <span className="truncate text-sm font-medium text-foreground">{label}</span>
-        <span className="truncate text-xs text-muted-foreground">{detail}</span>
+        <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
       </div>
       {unread > 0 && (
         <span className="ml-auto rounded-full bg-red-300 px-1.5 text-[10px] font-semibold text-red-700 dark:bg-red-950 dark:text-red-300">
@@ -48,18 +58,22 @@ function ConversationRow({ label, detail, color, initials, unread, onClick }: Ro
 }
 
 type Props = {
+  gameId: string;
   players: Player[];
   myPlayerId: string | undefined;
-  onSelect: (participantId: string | null) => void;
   unread: Record<string, number>;
+  onSelect: (participantId: string | null) => void;
 };
 
-export function ConversationList({ players, myPlayerId, unread, onSelect }: Props) {
+export function ConversationList({ gameId, players, myPlayerId, unread, onSelect }: Props) {
   const others = players.filter((player) => player.id !== myPlayerId);
 
   return (
     <div className="flex flex-col overflow-y-auto py-2">
       <ConversationRow
+        gameId={gameId}
+        participantId={null}
+        myPlayerId={myPlayerId}
         label="Public chat"
         detail="Everyone in the game"
         color={POWER_COLORS.neutral.fill}
@@ -69,6 +83,9 @@ export function ConversationList({ players, myPlayerId, unread, onSelect }: Prop
       />
       {myPlayerId && (
         <ConversationRow
+          gameId={gameId}
+          participantId={myPlayerId}
+          myPlayerId={myPlayerId}
           label="Notes"
           detail="Only you can see these"
           color={POWER_COLORS.water.fill}
@@ -79,6 +96,9 @@ export function ConversationList({ players, myPlayerId, unread, onSelect }: Prop
       )}
       {others.map((player) => (
         <ConversationRow
+          gameId={gameId}
+          participantId={player.id}
+          myPlayerId={myPlayerId}
           key={player.id}
           label={playerName(player)}
           detail={player.power ?? 'No power assigned yet'}
@@ -90,4 +110,20 @@ export function ConversationList({ players, myPlayerId, unread, onSelect }: Prop
       ))}
     </div>
   );
+}
+
+export function displayName(username: string | null, power: string | null): string {
+  if (username) {
+    return username;
+  }
+  return power ? `AI (${power})` : 'AI';
+}
+
+function previewText(message: Message, myPlayerId: string | undefined): string {
+  const sender =
+    message.fromPlayerId === myPlayerId
+      ? 'You'
+      : displayName(message.fromUsername, message.fromPower);
+  const firstLine = message.text.split('\n')[0] ?? '';
+  return `${sender}: ${firstLine}`;
 }
