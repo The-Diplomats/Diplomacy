@@ -145,7 +145,15 @@ export function MapCanvas({ zoomPan, onSelectProvince, selectedProvinceId, tilt,
       {board && showScene && (
         // Screen-sized and centred on the board, so tilted pieces can reach past its box like the map.
         <div className="pointer-events-none absolute top-1/2 left-1/2 h-screen w-screen -translate-x-1/2 -translate-y-1/2">
-          <SceneBoundary onError={() => setSceneFailed(true)}>
+          <SceneBoundary
+            onError={() => {
+              setSceneFailed(true);
+              void import('./three/models.ts').then(
+                ({ forgetModels }) => forgetModels(),
+                () => {},
+              );
+            }}
+          >
             <Suspense fallback={null}>
               <BoardScene
                 board={board}

@@ -1,14 +1,15 @@
 import type { BoardState } from '@diplomacy/contracts';
 import { http, HttpResponse, passthrough } from 'msw';
 import { useState } from 'react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 
 import { worker } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { useZoomPan } from './hooks/useZoomPan';
 import { MapCanvas } from './MapCanvas';
 import savedPositions from './piece-positions.json';
+import { forgetModels } from './three/models';
 
 const webgl = vi.hoisted(() => ({ supported: false }));
 vi.mock('./webgl.ts', () => ({ supportsWebGL: () => webgl.supported }));
@@ -48,6 +49,43 @@ describe('MapCanvas', () => {
 });
 
 describe('MapCanvas pieces', () => {
+  // Loaded models stay cached for the page, as they do between visits to the board.
+  beforeEach(forgetModels);
+
+  test('keeps the 3D pieces up while the pointer moves over the map', async () => {
+    webgl.supported = true;
+    let modelRequests = 0;
+    worker.use(
+      http.get('/models/:file', () => {
+        modelRequests += 1;
+        return passthrough();
+      }),
+    );
+    await renderWithProviders(<Board />);
+    // Hidden while the models load.
+    await expect.poll(() => modelRequests).toBe(2);
+    await expect.poll(() => document.querySelector('canvas')?.checkVisibility()).toBe(true);
+
+    let hiddenFrames = 0;
+    let watching = true;
+    const watch = () => {
+      if (!document.querySelector('canvas')?.checkVisibility()) {
+        hiddenFrames += 1;
+      }
+      if (watching) {
+        requestAnimationFrame(watch);
+      }
+    };
+    requestAnimationFrame(watch);
+    for (const id of ['bur', 'par', 'pic', 'bel', 'hol', 'ruh', 'mun', 'bur']) {
+      await userEvent.hover(document.querySelector(`path#${id}`)!, { force: true });
+    }
+    watching = false;
+
+    expect(hiddenFrames).toBe(0);
+    expect(modelRequests).toBe(2);
+  });
+
   test('without WebGL, draws flat pieces with dislodged ones on their side', async () => {
     webgl.supported = false;
     await renderWithProviders(<Board />);

@@ -74,9 +74,9 @@ function RoomLight() {
   useEffect(() => {
     const generator = new PMREMGenerator(gl);
     const room = new RoomEnvironment();
-    const environment = generator.fromScene(room, 0.04).texture;
+    const environment = generator.fromScene(room, 0.04);
     room.dispose();
-    scene.environment = environment;
+    scene.environment = environment.texture;
     scene.environmentIntensity = ENV_MAP_INTENSITY;
     return () => {
       scene.environment = null;

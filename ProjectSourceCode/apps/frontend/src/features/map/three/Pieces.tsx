@@ -1,4 +1,4 @@
-import type { BoardState, Power, UnitType } from '@diplomacy/contracts';
+import type { BoardState, Power } from '@diplomacy/contracts';
 import { useLoader } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { type BufferGeometry, MeshStandardMaterial } from 'three';
@@ -6,13 +6,10 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import type { PiecePositions } from '../positions.ts';
+import { MODEL_URLS } from './models.ts';
 import { PIECE_FINISH, PIECE_SCALE } from './style.ts';
 
 const CREASE_ANGLE = (35 * Math.PI) / 180;
-export const MODEL_URL: Record<UnitType, string> = {
-  army: '/models/army.stl',
-  fleet: '/models/fleet.stl',
-};
 
 type Props = {
   board: BoardState;
@@ -21,7 +18,7 @@ type Props = {
 
 /** In map coordinates, where up from the board is -z. */
 export function Pieces({ board, positions }: Props) {
-  const [armyModel, fleetModel] = useLoader(STLLoader, [MODEL_URL.army, MODEL_URL.fleet]);
+  const [armyModel, fleetModel] = useLoader(STLLoader, MODEL_URLS);
   const models = useMemo(
     () => ({ army: shapePiece(armyModel!), fleet: shapePiece(fleetModel!) }),
     [armyModel, fleetModel],
@@ -84,9 +81,10 @@ function shapePiece(model: BufferGeometry): { geometry: BufferGeometry; halfWidt
   geometry.rotateZ(Math.PI / 2);
   geometry.rotateX(Math.PI);
   geometry.scale(PIECE_SCALE, PIECE_SCALE, PIECE_SCALE);
+  const shaped = geometry.boundingBox!;
   return {
     geometry: toCreasedNormals(geometry, CREASE_ANGLE),
-    halfWidth: ((box.max.x - box.min.x) / 2) * PIECE_SCALE,
+    halfWidth: (shaped.max.y - shaped.min.y) / 2,
   };
 }
 

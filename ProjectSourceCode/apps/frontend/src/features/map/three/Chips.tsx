@@ -12,7 +12,7 @@ import russia from '../../../assets/flags/russia.svg?url';
 import turkey from '../../../assets/flags/turkey.svg?url';
 import { starPosition } from '../positions.ts';
 import type { MapData } from '../types.ts';
-import { CHIP } from './style.ts';
+import { CHIP, PIECE_FINISH } from './style.ts';
 
 const FLAG_URL: Record<Power, string> = {
   austria,
@@ -82,24 +82,27 @@ function useFlagFaces(): Record<Power, MeshStandardMaterial> | null {
   useEffect(() => {
     let cancelled = false;
     const powers = Object.keys(FLAG_URL) as Power[];
-    void Promise.all(powers.map((power) => drawFace(FLAG_URL[power], anisotropy))).then(
-      (textures) => {
+    void Promise.allSettled(powers.map((power) => drawFace(FLAG_URL[power], anisotropy))).then(
+      (results) => {
         if (cancelled) {
-          textures.forEach((texture) => texture.dispose());
+          results.forEach((result) => result.status === 'fulfilled' && result.value.dispose());
           return;
         }
         setFaces(
           Object.fromEntries(
-            powers.map((power, index) => [
-              power,
-              new MeshStandardMaterial({ map: textures[index], roughness: 0.6 }),
-            ]),
+            powers.map((power, index) => {
+              const result = results[index]!;
+              // A flag that didn't load shows as a plain disc in its power's colour.
+              const face =
+                result.status === 'fulfilled'
+                  ? { map: result.value }
+                  : { color: PIECE_FINISH[power].color };
+              return [power, new MeshStandardMaterial({ ...face, roughness: 0.6 })];
+            }),
           ) as Record<Power, MeshStandardMaterial>,
         );
         invalidate();
       },
-      // Without the flags the chips stay off; the board still works.
-      () => {},
     );
     return () => {
       cancelled = true;

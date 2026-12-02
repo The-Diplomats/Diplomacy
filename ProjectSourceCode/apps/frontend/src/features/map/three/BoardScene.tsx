@@ -1,8 +1,7 @@
 import type { BoardState } from '@diplomacy/contracts';
-import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { type Group, PerspectiveCamera } from 'three';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 import { MAP_PERSPECTIVE_PX } from '../constants.ts';
 import type { PiecePositions } from '../positions.ts';
@@ -10,7 +9,7 @@ import type { MapData } from '../types.ts';
 import { Chips } from './Chips.tsx';
 import { followMatrix, mapMatrix } from './follow.ts';
 import { Lighting } from './Lighting.tsx';
-import { MODEL_URL, Pieces } from './Pieces.tsx';
+import { Pieces } from './Pieces.tsx';
 import { LIGHTS } from './style.ts';
 
 type Props = {
@@ -23,14 +22,6 @@ type Props = {
 };
 
 export default function BoardScene({ board, data, positions, tiltRef, planeRef }: Props) {
-  // The loader keeps a failed load's error for good; forgetting it lets the next visit try again.
-  useEffect(
-    () => () => {
-      useLoader.clear(STLLoader, [MODEL_URL.army, MODEL_URL.fleet]);
-    },
-    [],
-  );
-
   return (
     <Canvas
       frameloop="demand"
