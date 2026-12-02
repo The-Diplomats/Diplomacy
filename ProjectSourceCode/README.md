@@ -45,6 +45,9 @@ username as the identifier.
 | `nabl@diplomacy.gg` (or `nate`)     | `diplomacy-dev-shared` |
 | `deven@diplomacy.gg` (or `deven`)   | `diplomacy-dev-shared` |
 
+It also keeps one public game, **Local Table**, waiting with all five accounts seated and `rez` as creator, so a game
+can be started straight from the waiting room. Once it starts, the next seed adds a fresh one beside it.
+
 The seed script refuses to run when `NODE_ENV=production`; cloud envs never get these accounts.
 
 To exercise the register / verify / password-reset flows, register a fresh email instead. With `RESEND_API_KEY` unset
