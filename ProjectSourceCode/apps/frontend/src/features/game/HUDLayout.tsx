@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { Themed } from '../../components/Themed';
+import { useTilt } from '../map/hooks/useTilt';
 import { useZoomPan } from '../map/hooks/useZoomPan';
 import { MapCanvas } from '../map/MapCanvas';
 import type { Power } from '../map/powers';
@@ -72,6 +73,7 @@ export function HUDLayout() {
   } | null>(null);
   const lastClickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const zoomPan = useZoomPan({ wheel: true, keyboard: true });
+  const tilt = useTilt({ keyboard: true });
 
   return (
     <div className="fixed inset-0 flex items-center justify-center overflow-hidden bg-black">
@@ -92,6 +94,7 @@ export function HUDLayout() {
       >
         <MapCanvas
           zoomPan={zoomPan}
+          tilt={tilt}
           selectedProvinceId={selectedProvince?.id ?? null}
           onSelectProvince={(id) =>
             setSelectedProvince({
@@ -146,6 +149,7 @@ export function HUDLayout() {
               onZoomIn={zoomPan.zoomIn}
               onZoomOut={zoomPan.zoomOut}
               onReset={zoomPan.recenter}
+              tilt={tilt}
             />
             <ChatToggle unread={total} onClick={toggleChat} />
             <PhaseTimelineTrigger

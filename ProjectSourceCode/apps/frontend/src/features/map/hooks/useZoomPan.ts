@@ -23,8 +23,7 @@ type Options = {
   keyboard?: boolean;
 };
 
-// Wheel + Ctrl/Cmd keys zoom the map; drag pans when zoomed in. Pan is clamped so the transformed
-// map's edges can't go inside the viewport — the frame + black bars stay at the bounds.
+// Pan is clamped so the zoomed map's edges never come inside its box.
 export function useZoomPan({ wheel = false, keyboard = false }: Options = {}): ZoomPan {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -114,7 +113,7 @@ export function useZoomPan({ wheel = false, keyboard = false }: Options = {}): Z
   }, [viewportElement, wheel]);
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (zoom <= 1) {
+    if (e.button !== 0 || zoom <= 1) {
       return;
     }
     dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };

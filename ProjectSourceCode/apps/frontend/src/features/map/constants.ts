@@ -34,3 +34,11 @@ export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 5;
 export const WHEEL_ZOOM_SPEED = 0.0015;
 export const KEY_ZOOM_STEP = 1.2;
+
+export const MAP_PERSPECTIVE_PX = 1200;
+export const MAP_TILT_DEG = 55;
+export const MAX_TILT_DEG = 60;
+export const TILT_STEP_DEG = 10;
+export const DRAG_TILT_DEG_PER_PX = 0.25;
+// A share of the board's width, so it scales with the screen.
+export const BOARD_THICKNESS = '1cqw';
