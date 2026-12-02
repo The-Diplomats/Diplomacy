@@ -22,6 +22,8 @@ playwright-report/
 test-results/
 blob-report/
 .vitest-cache/
+# Browser-mode failure screenshots
+.vitest/
 
 .turbo/
 .cache/

@@ -12,6 +12,7 @@ import type {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ApiError } from '../../api/client';
+import { problemMessage } from '../../api/errors';
 import {
   getAuthOAuthPending,
   getAuthOAuthProviders,
@@ -155,14 +156,11 @@ export function oauthErrorMessage(reason: string | null): string | null {
 }
 
 export function authErrorMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) {
-    return "Couldn't reach the server. Check your connection and try again.";
-  }
-  if (err.status === 401) {
+  if (err instanceof ApiError && err.status === 401) {
     return 'Invalid credentials.';
   }
-  if (err.status === 429) {
+  if (err instanceof ApiError && err.status === 429) {
     return 'Too many attempts. Please wait a moment and try again.';
   }
-  return err.detail || err.title || 'Something went wrong. Please try again.';
+  return problemMessage(err);
 }

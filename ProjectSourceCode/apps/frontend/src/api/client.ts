@@ -30,13 +30,16 @@ export const apiClient: Client = async (config) => {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(`${config.baseURL ?? BASE_URL}${config.url ?? ''}`, {
-    method: config.method,
-    credentials: 'include',
-    headers,
-    body: hasBody ? JSON.stringify(config.data) : undefined,
-    signal: config.signal,
-  });
+  const response = await fetch(
+    `${config.baseURL ?? BASE_URL}${config.url ?? ''}${queryString(config.params)}`,
+    {
+      method: config.method,
+      credentials: 'include',
+      headers,
+      body: hasBody ? JSON.stringify(config.data) : undefined,
+      signal: config.signal,
+    },
+  );
 
   const body: unknown =
     response.status === 204 || response.status === 202
@@ -54,3 +57,18 @@ export const apiClient: Client = async (config) => {
     headers: response.headers,
   };
 };
+
+// Query params from the generated client; unset ones are left out so the server applies defaults.
+function queryString(params: unknown): string {
+  if (typeof params !== 'object' || params === null) {
+    return '';
+  }
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      search.append(key, String(value));
+    }
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : '';
+}

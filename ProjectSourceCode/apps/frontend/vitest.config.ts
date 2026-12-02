@@ -6,8 +6,24 @@ import viteConfig from './vite.config';
 export default mergeConfig(
   viteConfig,
   defineConfig({
+    // Pre-bundled up front: a dependency Vite only finds mid-run makes it reload the page, which
+    // loads React twice and fails whatever test was running.
+    optimizeDeps: {
+      include: [
+        '@tanstack/react-query',
+        'msw/browser',
+        'next-themes',
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react-router',
+        'sonner',
+        'vitest-browser-react',
+      ],
+    },
     test: {
       include: ['./src/**/*.test.{ts,tsx}', './mocks/**/*.test.{ts,tsx}'],
+      setupFiles: ['./src/test/setup.ts'],
       browser: {
         enabled: true,
         provider: playwright(),

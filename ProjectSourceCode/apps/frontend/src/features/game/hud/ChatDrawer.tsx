@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowUp, X } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 
+import { problemMessage } from '../../../api/errors';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import {
@@ -71,6 +72,12 @@ export function ChatDrawer({
   const isPublic = participantId === null;
   const { data: messages = [], isPending, isError } = isPublic ? publicThread : dmThread;
   const isSending = isPublic ? sendPublic.isPending : sendDm.isPending;
+  // One DM mutation serves every thread, so its error belongs only to the thread it was sent in.
+  const sendError = isPublic
+    ? sendPublic.error
+    : sendDm.variables?.participantId === participantId
+      ? sendDm.error
+      : null;
 
   const participant = players.find((player) => player.id === participantId);
   const title = isPublic
@@ -232,6 +239,11 @@ export function ChatDrawer({
                 <ArrowUp />
               </Button>
             </form>
+            {sendError && (
+              <p role="alert" className="px-2 pt-1.5 text-xs text-destructive">
+                {problemMessage(sendError)}
+              </p>
+            )}
           </div>
         </>
       )}

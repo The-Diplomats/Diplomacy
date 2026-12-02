@@ -13,6 +13,8 @@ import type {
 } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 
+import { problem } from './problem';
+
 interface MockAccount {
   user: User;
   password: string;
@@ -51,8 +53,9 @@ function savePendingOAuthSignup(pending: OAuthPendingSignup | null): void {
 /** Mock accepts any 6-digit code; type anything like 123456 to verify in dev. */
 const ACCEPTED_CODE_PATTERN = /^\d{6}$/;
 
-const problem = (status: number, title: string, detail?: string) =>
-  HttpResponse.json({ title, status, ...(detail && { detail }) }, { status });
+export function currentMockUser(): User | null {
+  return sessionUser;
+}
 
 function findByIdentifier(identifier: string): MockAccount | undefined {
   const lc = identifier.trim().toLowerCase();
