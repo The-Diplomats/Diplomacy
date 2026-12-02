@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useLocation } from 'react-router';
 
 // Debug layer toggles via URL query params:
@@ -26,7 +27,11 @@ export type LayerToggles = {
 };
 
 export function useLayerToggles(): LayerToggles {
-  const params = new URLSearchParams(useLocation().search);
+  const { search } = useLocation();
+  return useMemo(() => toggles(new URLSearchParams(search)), [search]);
+}
+
+function toggles(params: URLSearchParams): LayerToggles {
   const has = (key: string) => params.has(key) || params.has('nolabels');
   return {
     provinceLabels: !has('noprovlabels'),

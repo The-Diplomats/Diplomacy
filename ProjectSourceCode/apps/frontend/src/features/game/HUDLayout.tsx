@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { Themed } from '../../components/Themed';
@@ -75,6 +75,10 @@ export function HUDLayout() {
   const lastClickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const zoomPan = useZoomPan({ wheel: true, keyboard: true });
   const tilt = useTilt({ keyboard: true });
+  const selectProvince = useCallback(
+    (id: string) => setSelectedProvince({ id, ...lastClickRef.current }),
+    [],
+  );
 
   return (
     <div className="fixed inset-0 flex items-center justify-center overflow-hidden bg-black">
@@ -98,13 +102,7 @@ export function HUDLayout() {
           tilt={tilt}
           board={MOCK_BOARD}
           selectedProvinceId={selectedProvince?.id ?? null}
-          onSelectProvince={(id) =>
-            setSelectedProvince({
-              id,
-              x: lastClickRef.current.x,
-              y: lastClickRef.current.y,
-            })
-          }
+          onSelectProvince={selectProvince}
         />
         <Themed className="absolute inset-0 pointer-events-none">
           <HUDSlot position="top-right">

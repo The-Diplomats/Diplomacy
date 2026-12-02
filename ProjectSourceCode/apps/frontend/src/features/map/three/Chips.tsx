@@ -3,26 +3,11 @@ import { useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useState } from 'react';
 import { CanvasTexture, CylinderGeometry, MeshStandardMaterial, SRGBColorSpace } from 'three';
 
-import austria from '../../../assets/flags/austria.svg?url';
-import england from '../../../assets/flags/england.svg?url';
-import france from '../../../assets/flags/france.svg?url';
-import germany from '../../../assets/flags/germany.svg?url';
-import italy from '../../../assets/flags/italy.svg?url';
-import russia from '../../../assets/flags/russia.svg?url';
-import turkey from '../../../assets/flags/turkey.svg?url';
+import { FLAG_URL } from '../../../assets/flags.ts';
 import { starPosition } from '../positions.ts';
 import type { MapData } from '../types.ts';
 import { CHIP, PIECE_FINISH } from './style.ts';
 
-const FLAG_URL: Record<Power, string> = {
-  austria,
-  england,
-  france,
-  germany,
-  italy,
-  russia,
-  turkey,
-};
 const FACE_PX = 512;
 
 type Props = {

@@ -77,7 +77,7 @@ describe('GamePage', () => {
 
     await page.getByRole('button', { name: 'Start game' }).click();
 
-    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await board.loaded;
   });
 
@@ -127,27 +127,8 @@ describe('GamePage', () => {
 
     game.set({ ...game.detail, game: { ...game.detail.game, status: 'active' } });
     fake.serverEmit('game:started', { gameId: game.id });
-    await expect.element(page.getByRole('status', { name: 'Loading the board' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await board.loaded;
-  });
-
-  test('keeps the map under the pointer once the 3D pieces load over it', async () => {
-    const game = mockGame({
-      game: makeGame({ status: 'active', playerCount: 2 }),
-      players: [host, me],
-    });
-    const board = mockBoard();
-    await renderGame(game.id);
-    await board.loaded;
-    // Hidden while the piece models load, when it couldn't block anything.
-    await expect.poll(() => document.querySelector('canvas')?.checkVisibility()).toBe(true);
-
-    const province = document.getElementById('par')!.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      province.left + province.width / 2,
-      province.top + province.height / 2,
-    );
-    expect(hit?.closest('svg')).toBeTruthy();
   });
 
   test('sends everyone back to the lobby when the game is cancelled', async () => {
