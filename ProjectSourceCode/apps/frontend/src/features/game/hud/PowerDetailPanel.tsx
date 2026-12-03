@@ -1,4 +1,5 @@
 import type { BoardState, Player, Power } from '@diplomacy/contracts';
+import { AFK_LOCK_THRESHOLD } from '@diplomacy/game-types';
 import { X } from 'lucide-react';
 
 import { FLAG_URL } from '../../../assets/flags';
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function PowerDetailPanel({ power, player, isViewer, board, onClose }: Props) {
+  const note = player ? absenceNote(player) : null;
   const centers = board
     ? Object.entries(board.supplyCenters)
         .filter(([, owner]) => owner === power)
@@ -48,6 +50,7 @@ export function PowerDetailPanel({ power, player, isViewer, board, onClose }: Pr
             {playedBy(player)}
             {isViewer && ' (you)'}
           </span>
+          {note && <span className="text-xs text-amber-700 dark:text-amber-400">{note}</span>}
         </div>
         <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
           <X />
@@ -90,6 +93,16 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <div className="text-muted-foreground">{children}</div>
     </div>
   );
+}
+
+function absenceNote({ locked, afkCounter }: Player): string | null {
+  if (locked) {
+    return `Seat locked after ${AFK_LOCK_THRESHOLD} missed phases; units take default orders`;
+  }
+  if (afkCounter === 0) {
+    return null;
+  }
+  return `Missed ${afkCounter} of ${AFK_LOCK_THRESHOLD} phases before the seat locks`;
 }
 
 function playedBy(player: Player | undefined): string {

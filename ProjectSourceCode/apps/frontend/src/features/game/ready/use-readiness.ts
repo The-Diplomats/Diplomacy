@@ -9,6 +9,20 @@ import { setReady, skipGrace } from '../api';
 import { currentPhaseQueryKey, gameQueryKey, phaseWritesScope } from '../hooks';
 import { useGameSocket } from '../socket/context';
 
+/**
+ * Stands in for a phase's readiness until the server sends the player's own: who must act changes
+ * from phase to phase, so nothing about the last one carries over. Matched by identity.
+ */
+export const PENDING_READINESS: ReadinessStatus = {
+  affected: false,
+  ready: false,
+  readyCount: 0,
+  affectedCount: 0,
+  graceActive: false,
+  skipGraceVotes: 0,
+  graceEndsAt: null,
+};
+
 export type Readiness = {
   status?: ReadinessStatus;
   /** Whether this player has voted to skip the grace period now running. */
@@ -67,7 +81,7 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
     }
   }
 
-  const status = phase?.readiness;
+  const status = phase?.readiness === PENDING_READINESS ? undefined : phase?.readiness;
   return {
     status,
     votedSkip: phase !== undefined && status !== undefined && voted === graceKey(phase.id, status),
@@ -92,8 +106,11 @@ export function patchReadiness(
   phaseId: string,
   patch: Partial<ReadinessStatus>,
 ): void {
+  // A pending placeholder stays as it is; the refetch replacing it brings the counts too.
   queryClient.setQueryData<Phase>(currentPhaseQueryKey(gameId), (phase) =>
-    phase?.id === phaseId ? { ...phase, readiness: { ...phase.readiness, ...patch } } : phase,
+    phase?.id === phaseId && phase.readiness !== PENDING_READINESS
+      ? { ...phase, readiness: { ...phase.readiness, ...patch } }
+      : phase,
   );
 }
 

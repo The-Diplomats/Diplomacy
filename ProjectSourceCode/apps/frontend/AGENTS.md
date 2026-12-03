@@ -71,6 +71,10 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   players (the server refuses visitors), joins the game's room on every connect and refetches the game after each join,
   and handles the lifecycle events (`players:changed`, `game:started`, `game:cancelled`). Features listen through
   `useGameSocket()` and remove their listeners on cleanup. Never call `createGameSocket()` from a feature.
+- **Resolution events go through `useLiveGame`** (`features/game/live-game.ts`). `phase:resolved` puts the next phase on
+  the board from the event, ahead of the provider's refetch; `cd:changed` patches the seat and warns the player whose
+  seat it is; `game:ended` opens the end dialog. A locked seat gives no orders and gets no Ready, since the server
+  refuses its writes. The lock threshold is `AFK_LOCK_THRESHOLD` in `@diplomacy/game-types`, shared with the worker.
 - **Tests never open a real socket.** `renderWithProviders(ui, { socket })` takes a `createFakeSocket()` from
   `src/test/fake-socket.ts`, which records joins and plays server events, reconnects and a reconnect that gives up.
 

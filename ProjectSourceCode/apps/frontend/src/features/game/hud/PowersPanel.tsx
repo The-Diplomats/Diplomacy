@@ -1,5 +1,5 @@
-import type { BoardState } from '@diplomacy/contracts';
-import { Crown } from 'lucide-react';
+import type { BoardState, Player } from '@diplomacy/contracts';
+import { Crown, Lock } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { FLAG_URL } from '../../../assets/flags';
@@ -64,6 +64,7 @@ type Props = {
   floatHover?: boolean;
   board?: BoardState;
   viewerPower?: Power;
+  players?: Player[];
 };
 
 export function PowersPanel({
@@ -73,6 +74,7 @@ export function PowersPanel({
   floatHover = false,
   board,
   viewerPower,
+  players,
 }: Props) {
   const [hovered, setHovered] = useState(false);
   const activeColor = activePower ? POWER_COLORS[activePower].fill : null;
@@ -135,6 +137,7 @@ export function PowersPanel({
         {POWERS.map((power) => {
           const active = activePower === power.id;
           const mine = viewerPower === power.id;
+          const seat = players?.find((player) => player.power === power.id);
           const centers = board ? supplyCentersOf(board, power.id) : null;
           const out = board ? centers === 0 && !hasUnits(board, power.id) : false;
           return (
@@ -148,6 +151,7 @@ export function PowersPanel({
               aria-label={[
                 POWER_NAMES[power.id],
                 mine ? 'you' : null,
+                seat ? absence(seat) : null,
                 centers === null ? null : out ? 'out of the game' : supplyCentreCount(centers),
               ]
                 .filter(Boolean)
@@ -168,6 +172,21 @@ export function PowersPanel({
                         : 'ring-border group-hover:ring-2 group-hover:ring-foreground'
                   }`}
                 />
+                {seat?.locked ? (
+                  <span
+                    title="Seat locked"
+                    className="absolute -top-1.5 -left-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-foreground text-background shadow"
+                  >
+                    <Lock className="h-2.5 w-2.5" />
+                  </span>
+                ) : seat && seat.afkCounter > 0 ? (
+                  <span
+                    title={absence(seat) ?? undefined}
+                    className="absolute -top-1.5 -left-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white tabular-nums shadow"
+                  >
+                    {seat.afkCounter}
+                  </span>
+                ) : null}
                 {centers !== null && (
                   <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background tabular-nums shadow">
                     {centers}
@@ -201,6 +220,16 @@ function hasUnits(board: BoardState, power: PlayablePower): boolean {
     board.units.some((unit) => unit.owner === power) ||
     board.dislodged.some(({ unit }) => unit.owner === power)
   );
+}
+
+function absence({ locked, afkCounter }: Player): string | null {
+  if (locked) {
+    return 'seat locked';
+  }
+  if (afkCounter === 0) {
+    return null;
+  }
+  return afkCounter === 1 ? 'missed a phase' : `missed ${afkCounter} phases in a row`;
 }
 
 function supplyCentreCount(count: number): string {
