@@ -110,7 +110,8 @@ pnpm --filter backend dev
 ## Testing + linting (host)
 
 ```sh
-pnpm -r test                      # all packages (worker tests need REDIS_URL)
+pnpm test:integration             # backend + worker against a throwaway Postgres and Redis
+pnpm -r test                      # all packages (backend and worker need DATABASE_URL and REDIS_URL)
 pnpm --filter backend test        # one package
 pnpm lint
 pnpm format:check

@@ -33,8 +33,8 @@ With neither, AI turns are disabled and the worker logs a warning.
 ## Scripts
 
 - `pnpm --filter worker dev`: hot-reload dev server (tsx watch)
-- `pnpm --filter worker test`: Vitest, loading `.env`. The phase-clock tests need Postgres (migrated) and Redis, so
-  bring the stack up with `pnpm dev` first.
+- `pnpm --filter worker test`: Vitest, loading `.env`. The phase-clock tests need Postgres (migrated) and Redis; run
+  them with `pnpm test:integration` from the repo root, which brings up a throwaway pair and tears it down.
 - `pnpm --filter worker... build`: compile worker + its workspace deps in dep order
 - `pnpm --filter worker start`: run compiled dist/index.js
 - `pnpm --filter worker ai:smoke`: one structured LLM call through the worker's AI setup and `.env` settings (live calls

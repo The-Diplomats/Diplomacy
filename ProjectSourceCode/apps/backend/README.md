@@ -57,15 +57,12 @@ environments set env vars via the container runtime config, not from `.env`.
 Tests are integration tests: they hit a real Postgres via `DATABASE_URL`, go through the full Express stack, and
 generate unique data per test so they run in parallel safely.
 
-Before running `pnpm --filter backend test` locally:
+Run them with `pnpm test:integration` from the repo root. It starts `docker-compose.test.yaml` (a throwaway Postgres and
+Redis on ports 5433 and 6380, held in memory), migrates, runs the backend and worker tests against it, and tears it
+down, even when tests fail. Extra arguments go to Vitest, e.g. `pnpm test:integration src/routes/api/games`. The dev
+database never sees test rows, and the dev stack doesn't need to be up. CI uses its own service containers.
 
-1. Start Postgres via docker compose: `docker compose up -d postgres`
-2. Apply migrations: `pnpm --filter @diplomacy/db migrate`
-3. Ensure `DATABASE_URL` in `.env` points to the local Postgres
-
-Tests do not truncate between runs. Rows accumulate in the local DB over time; the unique-data-per-test pattern keeps
-them non-colliding. If local data gets cluttered, reset with `docker compose down -v && docker compose up -d postgres`
-then re-run step 2. CI uses an ephemeral Postgres container, so accumulation is irrelevant there.
+`pnpm --filter backend test` still works on its own against whatever `DATABASE_URL` points at, migrated first.
 
 For writing tests, use the helpers in `src/test/db.ts`:
 
