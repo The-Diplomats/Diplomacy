@@ -19,6 +19,7 @@ function makeEntry(overrides: Partial<OrderEntry> = {}): OrderEntry {
     orders: [],
     legal,
     rejected: new Map(),
+    loading: false,
     saving: false,
     loadError: null,
     retry: vi.fn(),

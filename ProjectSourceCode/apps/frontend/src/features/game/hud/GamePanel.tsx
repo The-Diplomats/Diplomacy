@@ -20,7 +20,7 @@ type Row = { unit: string; order?: OrderInput };
 export function GamePanel({ expanded, onToggle, entry, board }: Props) {
   const rows = orderRows(entry);
   const ordered = rows.filter((row) => row.order).length;
-  const count = `${ordered}/${rows.length}`;
+  const count = entry.loading ? '' : `${ordered}/${rows.length}`;
   const canBuild = entry.legal.some((order) => order.action === 'build');
 
   if (!expanded) {
@@ -64,7 +64,8 @@ export function GamePanel({ expanded, onToggle, entry, board }: Props) {
             <OrdersLoadFailed error={entry.loadError} onRetry={entry.retry} />
           </li>
         ) : null}
-        {rows.length === 0 && !entry.loadError && (
+        {entry.loading && <li className="text-xs text-muted-foreground italic">Loading orders…</li>}
+        {rows.length === 0 && !entry.loading && !entry.loadError && (
           <li className="text-xs text-muted-foreground italic">
             {canBuild ? 'Click a home supply centre to build.' : 'Nothing to order this phase.'}
           </li>

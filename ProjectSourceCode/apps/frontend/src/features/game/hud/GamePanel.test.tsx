@@ -16,6 +16,7 @@ const entry: OrderEntry = {
     { action: 'hold', unit: 'bre' },
   ],
   rejected: new Map([['par', 'Burgundy is taken']]),
+  loading: false,
   saving: false,
   loadError: null,
   retry: () => {},
@@ -35,6 +36,19 @@ describe('GamePanel', () => {
     await expect.element(view.getByText('Not saved: Burgundy is taken')).toBeVisible();
     await expect.element(view.getByText('Army in Marseilles')).toBeVisible();
     await expect.element(view.getByText('No order (holds)').first()).toBeVisible();
+  });
+
+  test('says it is loading rather than that there is nothing to order', async () => {
+    const view = await render(
+      <GamePanel
+        expanded
+        onToggle={() => {}}
+        entry={{ ...entry, orders: [], legal: [], loading: true }}
+        board={board}
+      />,
+    );
+    await expect.element(view.getByText('Loading orders…')).toBeVisible();
+    await expect.element(view.getByText('Nothing to order this phase.')).not.toBeInTheDocument();
   });
 
   test('says when there is nothing to order', async () => {

@@ -26,6 +26,7 @@ export type OrderEntry = {
   legal: OrderInput[];
   /** Units whose last order the server refused, with its reason. */
   rejected: ReadonlyMap<string, string>;
+  loading: boolean;
   saving: boolean;
   /** Why the orders couldn't load, if they couldn't. */
   loadError: unknown;
@@ -74,7 +75,10 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
     onSuccess: (saved, { phaseId: savedPhaseId, seq }) => {
       // An earlier save finishing mustn't undo a later change still on its way.
       if (seq === latest.current) {
-        queryClient.setQueryData(ordersQueryKey(gameId, savedPhaseId), saved);
+        // A refetch sent before this save landed would bring back the set it replaced.
+        const key = ordersQueryKey(gameId, savedPhaseId);
+        void queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData(key, saved);
       }
     },
     onSettled: (_saved, _error, { seq }) => {
@@ -171,6 +175,7 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
     // None until the saved set has loaded, since a change made before then would overwrite it.
     legal: (mine.data && legal.data) || NO_LEGAL_ORDERS,
     rejected: rejected.phaseId === phaseId ? rejected.units : NO_REJECTIONS,
+    loading: phaseId !== undefined && (mine.isPending || legal.isPending),
     saving: save.isPending,
     loadError: mine.error ?? legal.error,
     retry,

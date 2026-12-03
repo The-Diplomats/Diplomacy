@@ -63,6 +63,32 @@ describe('useOrders', () => {
     await expect.poll(() => server.saved).toEqual(moves);
   });
 
+  test("doesn't let a refetch sent before a save bring back the set it replaced", async () => {
+    const moves: OrderInput[] = [
+      { action: 'hold', unit: 'par' },
+      { action: 'hold', unit: 'bre' },
+    ];
+    let releaseFirstSave = () => {};
+    const server = mockServer({
+      legal: moves,
+      firstSave: new Promise<void>((resolve) => (releaseFirstSave = resolve)),
+    });
+    const { result, queryClient } = await renderOrders();
+    await expect.poll(() => result.current.legal).toEqual(moves);
+
+    result.current.setOrder(moves[0]!);
+    const releaseLoad = server.holdLoads();
+    void queryClient.refetchQueries({ queryKey: ['games', GAME_ID, 'orders'] });
+    await expect.poll(() => server.heldLoads).toBe(1);
+    releaseFirstSave();
+    await expect.poll(() => result.current.saving).toBe(false);
+    releaseLoad();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    result.current.setOrder(moves[1]!);
+
+    await expect.poll(() => server.saved).toEqual(moves);
+  });
+
   test('says when the orders fail to load, and loads them on retry', async () => {
     const server = mockServer({ legal: builds });
     server.failLoads(true);
@@ -118,6 +144,8 @@ function mockServer({
   let refusal: string | undefined;
   let failing = false;
   let saves = 0;
+  let loadsHeld: Promise<void> | undefined;
+  let heldLoads = 0;
   const asOrders = (orders: OrderInput[]) =>
     orders.map((order) => ({ id: order.unit, order, result: null }));
   worker.use(
@@ -127,6 +155,13 @@ function mockServer({
     http.get('/api/games/:gameId/phases/current/orders', async () => {
       if (failing) {
         return problemResponse(503, 'The server is busy.');
+      }
+      // Answers with the set as it stood when asked, however late the answer.
+      const asked = saved;
+      if (loadsHeld) {
+        heldLoads += 1;
+        await loadsHeld;
+        return HttpResponse.json(asOrders(asked));
       }
       await beforeSaved;
       return HttpResponse.json(asOrders(saved));
@@ -161,6 +196,18 @@ function mockServer({
     },
     failLoads(fail: boolean) {
       failing = fail;
+    },
+    get heldLoads() {
+      return heldLoads;
+    },
+    /** Holds loads of the saved set until the returned function is called. */
+    holdLoads() {
+      let release = () => {};
+      loadsHeld = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        loadsHeld = undefined;
+        release();
+      };
     },
   };
 }
