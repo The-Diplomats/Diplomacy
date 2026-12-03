@@ -16,6 +16,9 @@ type Props = {
   hasEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** The history couldn't load, as opposed to there being none. */
+  failed: boolean;
+  onRetry: () => void;
 };
 
 export function PhaseTimelineDrawer({
@@ -26,6 +29,8 @@ export function PhaseTimelineDrawer({
   hasEarlier,
   loadingEarlier,
   onLoadEarlier,
+  failed,
+  onRetry,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const startRef = useRef<{ x: number; scrollLeft: number; moved: boolean }>({
@@ -103,7 +108,19 @@ export function PhaseTimelineDrawer({
               {loadingEarlier ? 'Loading…' : 'Load earlier'}
             </button>
           )}
-          {phases.length === 0 && !now && (
+          {failed && (
+            <span className="flex items-center gap-2 self-center px-4 text-xs text-muted-foreground">
+              <span>Couldn't load the earlier phases.</span>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="font-medium text-foreground underline underline-offset-2"
+              >
+                Retry
+              </button>
+            </span>
+          )}
+          {phases.length === 0 && !now && !failed && (
             <span className="self-center px-4 text-xs text-muted-foreground italic">
               No phases yet.
             </span>

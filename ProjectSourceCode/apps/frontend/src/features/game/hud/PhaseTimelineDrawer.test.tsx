@@ -23,6 +23,8 @@ describe('PhaseTimelineDrawer', () => {
         hasEarlier
         loadingEarlier={false}
         onLoadEarlier={onLoadEarlier}
+        failed={false}
+        onRetry={() => {}}
       />,
     );
 
@@ -50,6 +52,8 @@ describe('PhaseTimelineDrawer', () => {
         hasEarlier={false}
         loadingEarlier={false}
         onLoadEarlier={() => {}}
+        failed={false}
+        onRetry={() => {}}
       />,
     );
     await expect
@@ -58,5 +62,25 @@ describe('PhaseTimelineDrawer', () => {
     await expect
       .element(view.getByRole('button', { name: 'Load earlier' }))
       .not.toBeInTheDocument();
+  });
+
+  test("says when the history couldn't load, and retries it", async () => {
+    const onRetry = vi.fn();
+    const view = await render(
+      <PhaseTimelineDrawer
+        phases={[]}
+        now={{ clock: { year: 1901, season: 'spring', phaseType: 'movement' }, ended: false }}
+        selectedId={null}
+        onSelect={() => {}}
+        hasEarlier={false}
+        loadingEarlier={false}
+        onLoadEarlier={() => {}}
+        failed
+        onRetry={onRetry}
+      />,
+    );
+    await expect.element(view.getByText("Couldn't load the earlier phases.")).toBeVisible();
+    await view.getByRole('button', { name: 'Retry' }).click();
+    expect(onRetry).toHaveBeenCalled();
   });
 });

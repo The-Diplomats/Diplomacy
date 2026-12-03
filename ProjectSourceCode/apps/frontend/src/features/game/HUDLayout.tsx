@@ -283,6 +283,8 @@ export function HUDLayout() {
               hasEarlier={boardView.history.hasEarlier}
               loadingEarlier={boardView.history.loadingEarlier}
               onLoadEarlier={() => void boardView.history.loadEarlier()}
+              failed={boardView.history.failed}
+              onRetry={boardView.history.retry}
             />
           )}
 

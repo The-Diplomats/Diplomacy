@@ -29,8 +29,12 @@ export function usePhaseHistory(gameId: string, enabled: boolean) {
     () => [...(query.data?.pages.flatMap((page) => page.phases) ?? [])].reverse(),
     [query.data],
   );
+  const { refetch } = query;
   return {
     phases,
+    // Only when nothing loaded: a failed page further back leaves "Load earlier" to try again.
+    failed: query.isError && query.data === undefined,
+    retry: () => void refetch(),
     hasEarlier: query.hasNextPage,
     loadEarlier: query.fetchNextPage,
     loadingEarlier: query.isFetchingNextPage,
