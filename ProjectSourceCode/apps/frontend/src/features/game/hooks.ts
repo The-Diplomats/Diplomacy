@@ -15,6 +15,12 @@ export function currentPhaseQueryKey(gameId: string) {
   return ['games', gameId, 'phase'] as const;
 }
 
+// Order saves and ready changes run one at a time: a save takes back a ready, so their answers
+// must come back in the order they were made.
+export function phaseWritesScope(gameId: string) {
+  return { id: `phase-writes-${gameId}` };
+}
+
 export function cancelGameMutationKey(gameId: string) {
   return ['games', gameId, 'cancel'] as const;
 }

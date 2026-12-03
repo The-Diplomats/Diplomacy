@@ -59,6 +59,11 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **Each order saves as it is given.** `useOrders` PUTs the whole set, with mutations serialized by `scope` so saves
   land in order. A 422 marks the refused rows from `problems[].index`; a 409 means the phase moved on, so the game
   refetches.
+- **Readiness lives on the cached current phase** (`phase.readiness`), written with `patchReadiness`. Counts come only
+  from `ready:changed` / `skip-grace:changed`: the server broadcasts before it answers, so a response's counts can be
+  older than what's cached. Responses set the player's own `ready`, and a saved order sets `ready: false`, as the server
+  does. Order saves and ready changes share one mutation scope (`phaseWritesScope`) so their answers arrive in order.
+  The server doesn't say who voted to skip, so the player's own vote is remembered per grace period.
 
 ## Realtime
 

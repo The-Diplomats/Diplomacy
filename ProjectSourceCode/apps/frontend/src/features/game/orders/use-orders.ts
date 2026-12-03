@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import { ApiError } from '../../../api/client';
 import { problemMessage } from '../../../api/errors';
 import { getLegalOrders, getMyOrders, saveOrders } from '../api';
-import { gameQueryKey } from '../hooks';
+import { gameQueryKey, phaseWritesScope } from '../hooks';
+import { patchReadiness } from '../ready/use-readiness';
 import { provinceOf } from './targeting';
 
 // Under the game's key, so whatever refreshes the game (a resolved phase, a reconnect) refreshes these.
@@ -69,10 +70,12 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
   });
 
   const save = useMutation({
-    scope: { id: `orders-${gameId}` },
+    scope: phaseWritesScope(gameId),
     // A save waiting its turn runs with the latest options, so its phase comes with what it saves.
     mutationFn: (save: Save) => saveOrders(gameId, save.phaseId, save.orders),
     onSuccess: (saved, { phaseId: savedPhaseId, seq }) => {
+      // Changing orders takes back a ready; the server has done the same.
+      patchReadiness(queryClient, gameId, savedPhaseId, { ready: false });
       // An earlier save finishing mustn't undo a later change still on its way.
       if (seq === latest.current) {
         // A refetch sent before this save landed would bring back the set it replaced.

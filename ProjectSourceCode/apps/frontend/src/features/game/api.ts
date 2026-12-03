@@ -1,5 +1,6 @@
 import {
   deleteGame as deleteGameRequest,
+  deletePhaseReady as deletePhaseReadyRequest,
   type GameDetail,
   getCurrentLegalOrders as getCurrentLegalOrdersRequest,
   getCurrentOrders as getCurrentOrdersRequest,
@@ -17,7 +18,10 @@ import {
   postGameLeave as postGameLeaveRequest,
   postGameMessage as postGameMessageRequest,
   postGameStart as postGameStartRequest,
+  postPhaseReady as postPhaseReadyRequest,
+  postPhaseSkipGrace as postPhaseSkipGraceRequest,
   putPhaseOrders as putPhaseOrdersRequest,
+  type ReadinessStatus,
 } from '@diplomacy/contracts';
 
 import { apiClient } from '../../api/client';
@@ -45,6 +49,20 @@ export function saveOrders(
   orders: OrderInput[],
 ): Promise<Order[]> {
   return putPhaseOrdersRequest(gameId, phaseId, { orders }, { client: apiClient });
+}
+
+export function setReady(
+  gameId: string,
+  phaseId: string,
+  ready: boolean,
+): Promise<ReadinessStatus> {
+  return ready
+    ? postPhaseReadyRequest(gameId, phaseId, { client: apiClient })
+    : deletePhaseReadyRequest(gameId, phaseId, { client: apiClient });
+}
+
+export function skipGrace(gameId: string, phaseId: string): Promise<ReadinessStatus> {
+  return postPhaseSkipGraceRequest(gameId, phaseId, { client: apiClient });
 }
 
 export function startGame(gameId: string): Promise<GameDetail> {

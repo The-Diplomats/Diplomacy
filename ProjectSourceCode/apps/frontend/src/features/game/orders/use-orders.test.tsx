@@ -1,4 +1,4 @@
-import type { OrderInput } from '@diplomacy/contracts';
+import type { OrderInput, Phase } from '@diplomacy/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import { describe, expect, test, vi } from 'vitest';
 import { renderHook } from 'vitest-browser-react';
 
-import { problemResponse, worker } from '../../../test/msw';
+import { makePhase, problemResponse, worker } from '../../../test/msw';
+import { currentPhaseQueryKey } from '../hooks';
 import { useOrders } from './use-orders';
 
 const GAME_ID = 'game-1';
@@ -87,6 +88,23 @@ describe('useOrders', () => {
     result.current.setOrder(moves[1]!);
 
     await expect.poll(() => server.saved).toEqual(moves);
+  });
+
+  test('takes back a ready when an order is saved, as the server does', async () => {
+    mockServer({ legal: builds });
+    const { result, queryClient } = await renderOrders();
+    await expect.poll(() => result.current.legal).toEqual(builds);
+    const phase = makePhase({ id: PHASE_ID });
+    queryClient.setQueryData(currentPhaseQueryKey(GAME_ID), {
+      ...phase,
+      readiness: { ...phase.readiness, ready: true },
+    });
+
+    result.current.setOrder(builds[0]!);
+
+    await expect
+      .poll(() => queryClient.getQueryData<Phase>(currentPhaseQueryKey(GAME_ID))?.readiness.ready)
+      .toBe(false);
   });
 
   test('says when the orders fail to load, and loads them on retry', async () => {
