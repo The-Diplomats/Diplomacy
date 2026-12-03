@@ -38,7 +38,7 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
     mutationFn: (phaseId: string) => skipGrace(gameId, phaseId),
     onSuccess: (status, phaseId) => {
       setVoted(graceKey(phaseId, status));
-      applyOwn(phaseId, status);
+      return applyOwn(phaseId, status);
     },
     onError: (error) => reportFailure(queryClient, gameId, error),
   });
@@ -57,11 +57,13 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
     };
   }, [gameId, queryClient, socket]);
 
-  function applyOwn(phaseId: string, status: ReadinessStatus) {
+  // Returned from onSuccess, so a write queued behind this one waits for the reload: an order save
+  // landing first would otherwise have its `ready: false` replaced by the older phase.
+  async function applyOwn(phaseId: string, status: ReadinessStatus) {
     patchReadiness(queryClient, gameId, phaseId, ownPart(status));
     // The new counts come by broadcast; without a connection none will, so ask for them.
     if (!socket.connected) {
-      void queryClient.invalidateQueries({ queryKey: currentPhaseQueryKey(gameId) });
+      await queryClient.invalidateQueries({ queryKey: currentPhaseQueryKey(gameId) });
     }
   }
 
