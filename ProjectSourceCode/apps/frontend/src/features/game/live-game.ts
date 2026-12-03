@@ -34,18 +34,17 @@ export function useLiveGame(gameId: string) {
       }
       const key = currentPhaseQueryKey(gameId);
       const resolved = queryClient.getQueryData<Phase>(key);
-      // A refetch may already have brought the next phase, with the player's real readiness.
-      if (nextPhase && resolved?.id !== nextPhase.id) {
-        // Readiness is per player and isn't in the event; the refetch brings the player's own.
-        queryClient.setQueryData<Phase>(key, { ...nextPhase, readiness: PENDING_READINESS });
+      // Only from the phase on screen: a refetch may already have moved past it, and events can
+      // arrive late or, after time offline, not at all.
+      if (!nextPhase || resolved?.id !== resolvedPhaseId) {
+        return;
       }
-      // Events missed while offline aren't replayed, so the phase on screen may not be this one.
-      if (resolved?.id === resolvedPhaseId && nextPhase) {
-        toast.info(`${phaseLabel(clockOf(resolved))} resolved`, {
-          id: `phase-resolved-${gameId}`,
-          description: `Now ${phaseLabel(clockOf(nextPhase))}.`,
-        });
-      }
+      // Readiness is per player and isn't in the event; the refetch brings the player's own.
+      queryClient.setQueryData<Phase>(key, { ...nextPhase, readiness: PENDING_READINESS });
+      toast.info(`${phaseLabel(clockOf(resolved))} resolved`, {
+        id: `phase-resolved-${gameId}`,
+        description: `Now ${phaseLabel(clockOf(nextPhase))}.`,
+      });
     }
 
     function applyCivilDisorder(change: CivilDisorderChanged) {

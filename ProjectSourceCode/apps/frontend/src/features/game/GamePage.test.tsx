@@ -17,6 +17,7 @@ import {
 } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { GamePage } from './GamePage';
+import { currentPhaseQueryKey } from './hooks';
 
 const SESSION_LAG_MS = 100;
 
@@ -264,7 +265,7 @@ describe('GamePage', () => {
     const spring = makePhase();
     board.setPhase(spring);
     const fake = createFakeSocket();
-    await renderGame(game.id, fake.socket);
+    const { queryClient } = await renderGame(game.id, fake.socket);
     await inRoom(fake, game.id);
     await expect.element(page.getByRole('button', { name: /^Ready/ })).toBeVisible();
 
@@ -307,6 +308,16 @@ describe('GamePage', () => {
       .toBeInTheDocument();
     releasePhase();
     await expect.element(page.getByRole('button', { name: /^Ready/ })).toBeVisible();
+
+    // A late event for an earlier resolution leaves the newer phase in place; checked on the cache
+    // straight after the event, before the reload it sets off could put things back.
+    fake.serverEmit('phase:resolved', {
+      gameId: game.id,
+      resolvedPhaseId: crypto.randomUUID(),
+      results: {},
+      nextPhase: spring,
+    });
+    expect(queryClient.getQueryData<Phase>(currentPhaseQueryKey(game.id))?.id).toBe(next.id);
   });
 
   test('shows a locked seat no orders, and everyone how the game ended', async () => {
