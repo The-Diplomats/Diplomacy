@@ -30,15 +30,15 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
     mutationFn: (change: { phaseId: string; ready: boolean }) =>
       setReady(gameId, change.phaseId, change.ready),
     onMutate: ({ phaseId, ready }) => patchReadiness(queryClient, gameId, phaseId, { ready }),
-    onSuccess: (status, { phaseId }) =>
-      patchReadiness(queryClient, gameId, phaseId, ownPart(status)),
+    onSuccess: (status, { phaseId }) => applyOwn(phaseId, status),
     onError: (error) => reportFailure(queryClient, gameId, error),
   });
   const skip = useMutation({
+    scope: phaseWritesScope(gameId),
     mutationFn: (phaseId: string) => skipGrace(gameId, phaseId),
     onSuccess: (status, phaseId) => {
       setVoted(graceKey(phaseId, status));
-      patchReadiness(queryClient, gameId, phaseId, ownPart(status));
+      applyOwn(phaseId, status);
     },
     onError: (error) => reportFailure(queryClient, gameId, error),
   });
@@ -56,6 +56,14 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
       socket.off('skip-grace:changed', applyCounts);
     };
   }, [gameId, queryClient, socket]);
+
+  function applyOwn(phaseId: string, status: ReadinessStatus) {
+    patchReadiness(queryClient, gameId, phaseId, ownPart(status));
+    // The new counts come by broadcast; without a connection none will, so ask for them.
+    if (!socket.connected) {
+      void queryClient.invalidateQueries({ queryKey: currentPhaseQueryKey(gameId) });
+    }
+  }
 
   const status = phase?.readiness;
   return {

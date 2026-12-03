@@ -224,6 +224,30 @@ describe('GamePage', () => {
       .toHaveAttribute('aria-disabled', 'true');
   });
 
+  test('reloads the ready count when no broadcast can bring it', async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    const board = mockBoard();
+    const phase = makePhase({ readiness: { ...makePhase().readiness, affectedCount: 2 } });
+    board.setPhase(phase);
+    worker.use(
+      http.post('/api/games/:gameId/phases/:phaseId/ready', () => {
+        board.setPhase({ ...phase, readiness: { ...phase.readiness, ready: true, readyCount: 1 } });
+        return HttpResponse.json({ ...phase.readiness, ready: true, readyCount: 1 });
+      }),
+    );
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+    fake.dropConnection();
+
+    await page.getByRole('button', { name: 'Ready 0/2' }).click();
+
+    await expect.element(page.getByRole('button', { name: 'Ready 1/2' })).toBeVisible();
+  });
+
   test('sends everyone back to the lobby when the game is cancelled', async () => {
     const game = mockGame({
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
