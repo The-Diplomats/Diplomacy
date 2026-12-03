@@ -62,7 +62,9 @@ Redis on ports 5433 and 6380, held in memory), migrates, runs the backend and wo
 down, even when tests fail. Extra arguments go to Vitest, e.g. `pnpm test:integration src/routes/api/games`. The dev
 database never sees test rows, and the dev stack doesn't need to be up. CI uses its own service containers.
 
-`pnpm --filter backend test` still works on its own against whatever `DATABASE_URL` points at, migrated first.
+`pnpm --filter backend test` still works on its own against whatever `DATABASE_URL` points at, migrated first. Tests
+never truncate, so their rows stay in that database; point it at the dev database and they pile up there. Prefer
+`pnpm test:integration`, or a database of its own for direct runs.
 
 For writing tests, use the helpers in `src/test/db.ts`:
 

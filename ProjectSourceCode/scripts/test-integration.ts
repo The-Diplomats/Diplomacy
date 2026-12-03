@@ -1,6 +1,6 @@
 // Runs the backend and worker tests against docker-compose.test.yaml rather than the dev stack:
 // starts it, migrates, tests, and always tears it down. Usage: pnpm test:integration [vitest args]
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 
 const COMPOSE = ['compose', '-f', 'docker-compose.test.yaml'];
 
@@ -12,15 +12,22 @@ const TEST_ENV = {
   REDIS_URL: 'redis://localhost:6380',
 };
 
+// Under `pnpm test:integration` this is pnpm's own JavaScript entry. Running it with Node needs no
+// shell, which on Windows would join a quoted argument like `-t "creates a game"` back into words.
+const PNPM_ENTRY = process.env.npm_execpath;
+
+let active: ChildProcess | undefined;
+
 // Ctrl+C reaches the running step as well; this process waits for it to stop, then tears down.
 process.on('SIGINT', () => {});
+// A SIGTERM goes to this process alone, so it's passed on to stop the step the same way.
+process.on('SIGTERM', () => active?.kill('SIGTERM'));
 
-let status: number;
+let status: number | undefined;
 try {
   await run('docker', [...COMPOSE, 'up', '--detach', '--wait']);
-  await run('pnpm', ['--filter', '@diplomacy/db', 'migrate']);
-  status = await run(
-    'pnpm',
+  await pnpm(['--filter', '@diplomacy/db', 'migrate']);
+  status = await pnpm(
     // A path filter usually matches files in only one of the two apps; the other has none to run.
     [
       '--filter',
@@ -34,9 +41,22 @@ try {
     { allowFailure: true },
   );
 } finally {
-  await run('docker', [...COMPOSE, 'down', '--volumes'], { allowFailure: true });
+  const teardown = await run('docker', [...COMPOSE, 'down', '--volumes'], { allowFailure: true });
+  if (teardown !== 0) {
+    console.error('Tearing down docker-compose.test.yaml failed; check `docker ps`.');
+    // Passing tests still fail the run if the containers may be left behind.
+    if (status === 0) {
+      status = teardown;
+    }
+  }
 }
-process.exit(status);
+process.exit(status ?? 1);
+
+function pnpm(args: string[], options?: { allowFailure?: boolean }): Promise<number> {
+  return PNPM_ENTRY
+    ? run(process.execPath, [PNPM_ENTRY, ...args], options)
+    : run('pnpm', args, options);
+}
 
 function run(
   command: string,
@@ -44,14 +64,11 @@ function run(
   { allowFailure = false }: { allowFailure?: boolean } = {},
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    // pnpm is a .cmd shim on Windows, which only runs through a shell.
-    const child = spawn(command, args, {
-      env: TEST_ENV,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-    });
+    const child = spawn(command, args, { env: TEST_ENV, stdio: 'inherit' });
+    active = child;
     child.on('error', reject);
     child.on('exit', (code) => {
+      active = undefined;
       const exitCode = code ?? 1;
       if (exitCode !== 0 && !allowFailure) {
         reject(new Error(`${command} ${args.join(' ')} exited with ${exitCode}`));
