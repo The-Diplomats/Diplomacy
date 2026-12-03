@@ -17,6 +17,7 @@ import {
 } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { GamePage } from './GamePage';
+import { currentPhaseQueryKey } from './hooks';
 
 const SESSION_LAG_MS = 100;
 
@@ -246,6 +247,104 @@ describe('GamePage', () => {
     await page.getByRole('button', { name: 'Ready 0/2' }).click();
 
     await expect.element(page.getByRole('button', { name: 'Ready 1/2' })).toBeVisible();
+  });
+
+  test('says a phase resolved, and warns the player who missed it', async () => {
+    const info = vi.spyOn(toast, 'info');
+    const warning = vi.spyOn(toast, 'warning');
+    onTestFinished(() => {
+      info.mockRestore();
+      warning.mockRestore();
+    });
+    const seat = { ...me, power: 'france' as const };
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [seat],
+    });
+    const board = mockBoard();
+    const spring = makePhase();
+    board.setPhase(spring);
+    const fake = createFakeSocket();
+    const { queryClient } = await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+    await expect.element(page.getByRole('button', { name: /^Ready/ })).toBeVisible();
+
+    // The server saved all of this before sending the events. Its phase answers are held, so what
+    // shows next can only have come from the events.
+    const next = makePhase({ boardState: { ...spring.boardState, season: 'fall' } });
+    board.setPhase(next);
+    game.set({ ...game.detail, players: [{ ...seat, afkCounter: 1 }] });
+    let releasePhase = () => {};
+    const phaseHeld = new Promise<void>((resolve) => (releasePhase = resolve));
+    // Released at the end even when an assertion fails, so cleanup isn't left waiting on it.
+    onTestFinished(() => releasePhase());
+    worker.use(
+      http.get('/api/games/:gameId/phases/current', async () => {
+        await phaseHeld;
+        return HttpResponse.json(next);
+      }),
+    );
+    fake.serverEmit('phase:resolved', {
+      gameId: game.id,
+      resolvedPhaseId: spring.id,
+      results: {},
+      nextPhase: next,
+    });
+    fake.serverEmit('cd:changed', {
+      gameId: game.id,
+      playerId: seat.id,
+      afkCounter: 1,
+      locked: false,
+    });
+
+    await expect.element(page.getByText('Fall 1901')).toBeVisible();
+    // Who must act changes with the phase, so Ready waits for the player's own readiness.
+    await expect.element(page.getByRole('button', { name: /^Ready/ })).not.toBeInTheDocument();
+    await expect.element(page.getByText('Nothing to order this phase')).not.toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith('Spring 1901 · Movement resolved', expect.anything());
+    expect(warning).toHaveBeenCalledWith('You missed a phase (1 of 3)', expect.anything());
+    await expect
+      .element(page.getByRole('button', { name: 'France, you, missed a phase, 3 supply centres' }))
+      .toBeInTheDocument();
+    releasePhase();
+    await expect.element(page.getByRole('button', { name: /^Ready/ })).toBeVisible();
+
+    // A late event for an earlier resolution leaves the newer phase in place; checked on the cache
+    // straight after the event, before the reload it sets off could put things back.
+    fake.serverEmit('phase:resolved', {
+      gameId: game.id,
+      resolvedPhaseId: crypto.randomUUID(),
+      results: {},
+      nextPhase: spring,
+    });
+    expect(queryClient.getQueryData<Phase>(currentPhaseQueryKey(game.id))?.id).toBe(next.id);
+  });
+
+  test('shows a locked seat no orders, and everyone how the game ended', async () => {
+    const seat = { ...me, power: 'france' as const, afkCounter: 3, locked: true };
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [seat],
+    });
+    mockBoard();
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    // The board has loaded, so anything missing below is missing because the seat is locked.
+    await expect.element(page.getByText('Spring 1901')).toBeVisible();
+    await expect.element(page.getByText('Your seat is locked.')).toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Expand orders' }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: /^Ready/ })).not.toBeInTheDocument();
+
+    fake.serverEmit('game:ended', { gameId: game.id, status: 'finished', winnerPower: 'england' });
+    await expect.element(page.getByRole('heading', { name: 'England wins' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect
+      .element(page.getByRole('heading', { name: 'England wins' }))
+      .not.toBeInTheDocument();
   });
 
   test('sends everyone back to the lobby when the game is cancelled', async () => {

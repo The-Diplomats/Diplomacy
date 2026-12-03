@@ -1,3 +1,4 @@
+import { AFK_LOCK_THRESHOLD } from '@diplomacy/game-types';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
@@ -14,6 +15,7 @@ import { createHoverStore } from './hover';
 import { AppsDrawer } from './hud/AppsDrawer';
 import { ChatDrawer } from './hud/ChatDrawer';
 import { ChatToggle } from './hud/ChatToggle';
+import { GameEndedDialog } from './hud/GameEndedDialog';
 import { GamePanel } from './hud/GamePanel';
 import { PhaseBadge } from './hud/PhaseBadge';
 import { PhaseTimelineDrawer } from './hud/PhaseTimelineDrawer';
@@ -26,6 +28,7 @@ import { UserMenu } from './hud/UserMenu';
 import { YourPowerBadge } from './hud/YourPowerBadge';
 import { ZoomControls } from './hud/ZoomControls';
 import { HUDSlot } from './HUDSlot';
+import { useLiveGame } from './live-game';
 import { OrderActions } from './orders/OrderActions';
 import { PickPrompt } from './orders/PickPrompt';
 import { useOrderPicking } from './orders/use-order-picking';
@@ -42,7 +45,10 @@ export function HUDLayout() {
   const status = detail?.game.status;
   const active = status === 'active';
   const phase = useCurrentPhase(gameId, active);
-  const phaseId = active ? phase.data?.id : undefined;
+  const mySeat = detail?.players.find((player) => player.userId === session?.id);
+  // A locked seat plays default orders and the server refuses its writes, so it gives no orders.
+  const actingPhase = active && !mySeat?.locked ? phase.data : undefined;
+  const phaseId = actingPhase?.id;
   const orders = useOrders(gameId, phaseId);
 
   const [activePower, setActivePower] = useState<PlayablePower | null>(null);
@@ -62,11 +68,12 @@ export function HUDLayout() {
   // The conversation open on screen right now, if there is one.
   const activeParticipantId = chatOpen && chatView === 'thread' ? participantId : undefined;
   useLiveChat(gameId);
+  const live = useLiveGame(gameId);
   const { total, byConversation, markRead } = useUnreadCounts(gameId, activeParticipantId);
   const zoomPan = useZoomPan({ wheel: true, keyboard: true });
   const tilt = useTilt({ keyboard: true });
   const picking = useOrderPicking(orders, phaseId);
-  const readiness = useReadiness(gameId, active ? phase.data : undefined);
+  const readiness = useReadiness(gameId, actingPhase);
 
   const { click: pickTarget, start: startPick } = picking;
   const selectProvince = useCallback(
@@ -80,7 +87,7 @@ export function HUDLayout() {
 
   // A disabled query keeps its last data, so a game that has just ended would show it otherwise.
   const board = active ? phase.data?.boardState : undefined;
-  const viewerPower = detail?.players.find((player) => player.userId === session?.id)?.power;
+  const viewerPower = mySeat?.power;
   const graceActive = readiness.status?.graceActive ?? false;
   const drawnOrders = useMemo(
     () => (viewerPower ? orders.orders.map((order) => ({ order, power: viewerPower })) : []),
@@ -179,6 +186,15 @@ export function HUDLayout() {
                 </button>
               </div>
             )}
+            {active && mySeat?.locked && (
+              <div className="pointer-events-auto max-w-[min(90vw,560px)] rounded-xl bg-card/95 px-4 py-2 text-sm shadow-lg ring-1 ring-border backdrop-blur-sm">
+                <span className="font-semibold text-card-foreground">Your seat is locked.</span>{' '}
+                <span className="text-muted-foreground">
+                  You missed {AFK_LOCK_THRESHOLD} phases in a row, so your units take default
+                  orders.
+                </span>
+              </div>
+            )}
             {picking.pick && (
               <PickPrompt
                 pick={picking.pick}
@@ -191,14 +207,16 @@ export function HUDLayout() {
             )}
           </HUDSlot>
 
-          <HUDSlot position="left">
-            <GamePanel
-              expanded={gamePanelExpanded}
-              onToggle={() => setGamePanelExpanded(!gamePanelExpanded)}
-              entry={orders}
-              board={board}
-            />
-          </HUDSlot>
+          {!mySeat?.locked && (
+            <HUDSlot position="left">
+              <GamePanel
+                expanded={gamePanelExpanded}
+                onToggle={() => setGamePanelExpanded(!gamePanelExpanded)}
+                entry={orders}
+                board={board}
+              />
+            </HUDSlot>
+          )}
 
           {timelineOpen && <PhaseTimelineDrawer />}
 
@@ -224,6 +242,7 @@ export function HUDLayout() {
               floatHover={timelineOpen}
               board={board}
               viewerPower={viewerPower ?? undefined}
+              players={detail?.players}
             />
           </HUDSlot>
 
@@ -305,6 +324,8 @@ export function HUDLayout() {
               />
             </div>
           )}
+
+          <GameEndedDialog ended={live.ended} onClose={live.dismissEnded} />
         </Themed>
       </div>
     </div>

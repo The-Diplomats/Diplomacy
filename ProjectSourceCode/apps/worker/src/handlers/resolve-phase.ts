@@ -17,7 +17,7 @@ import {
   phases,
   players,
 } from '@diplomacy/db';
-import type { Order, Power } from '@diplomacy/game-types';
+import { AFK_LOCK_THRESHOLD, type Order, type Power } from '@diplomacy/game-types';
 import {
   aiPowersToAct,
   type AiTurnsQueue,
@@ -36,9 +36,6 @@ import { eq } from 'drizzle-orm';
 
 import type { DiplomacyEmitter } from '../emitter.js';
 import { logger } from '../log.js';
-
-// Consecutive missed phases that lock a human seat.
-export const AFK_LOCK_THRESHOLD = 3;
 
 // Fewer unlocked humans than this, after a seat locks, abandons the game.
 const MIN_ACTIVE_HUMANS = 2;
