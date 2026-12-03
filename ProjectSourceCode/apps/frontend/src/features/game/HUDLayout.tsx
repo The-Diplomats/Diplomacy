@@ -1,8 +1,9 @@
 import { AFK_LOCK_THRESHOLD } from '@diplomacy/game-types';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { Themed } from '../../components/Themed';
+import { phaseLabel } from '../../lib/phase-format';
 import { useSession } from '../auth/useSession';
 import { useTilt } from '../map/hooks/useTilt';
 import { useZoomPan } from '../map/hooks/useZoomPan';
@@ -35,6 +36,7 @@ import { useOrderPicking } from './orders/use-order-picking';
 import { useOrders } from './orders/use-orders';
 import { ReadyBar } from './ready/ReadyBar';
 import { useReadiness } from './ready/use-readiness';
+import { useBoardView } from './timeline/use-board-view';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -74,6 +76,13 @@ export function HUDLayout() {
   const tilt = useTilt({ keyboard: true });
   const picking = useOrderPicking(orders, phaseId);
   const readiness = useReadiness(gameId, actingPhase);
+  const boardView = useBoardView({
+    gameId,
+    detail,
+    current: active ? phase.data : undefined,
+    viewerPower: mySeat?.power,
+    myOrders: orders.orders,
+  });
 
   const { click: pickTarget, start: startPick } = picking;
   const selectProvince = useCallback(
@@ -85,14 +94,32 @@ export function HUDLayout() {
     [pickTarget],
   );
 
-  // A disabled query keeps its last data, so a game that has just ended would show it otherwise.
-  const board = active ? phase.data?.boardState : undefined;
+  const { board, viewingPast } = boardView;
   const viewerPower = mySeat?.power;
   const graceActive = readiness.status?.graceActive ?? false;
-  const drawnOrders = useMemo(
-    () => (viewerPower ? orders.orders.map((order) => ({ order, power: viewerPower })) : []),
-    [orders.orders, viewerPower],
-  );
+  const timelinePreview = [
+    ...boardView.history.phases.slice(boardView.now ? -2 : -3).map((entry) => ({
+      key: entry.id,
+      clock: entry,
+      current: boardView.viewedPhaseId === entry.id,
+    })),
+    ...(boardView.now
+      ? [
+          {
+            key: 'now',
+            clock: boardView.now.clock,
+            current: !viewingPast,
+            final: boardView.now.ended,
+          },
+        ]
+      : []),
+  ];
+
+  function viewPhase(phaseId: string | null) {
+    startPick(null);
+    setSelectedProvince(null);
+    boardView.view(phaseId);
+  }
 
   function leaveConversation() {
     if (activeParticipantId !== undefined) {
@@ -145,8 +172,8 @@ export function HUDLayout() {
           selectedProvinceId={selectedProvince?.id ?? null}
           onSelectProvince={selectProvince}
           onHoverProvince={hover.set}
-          orders={drawnOrders}
-          targets={picking.targets}
+          orders={boardView.drawnOrders}
+          targets={viewingPast ? undefined : picking.targets}
         />
         <Themed className="absolute inset-0 pointer-events-none">
           <HUDSlot position="top-right">
@@ -155,8 +182,10 @@ export function HUDLayout() {
                 <YourPowerBadge power={viewerPower} onClick={() => setActivePower(viewerPower)} />
               )}
               <PhaseBadge
-                board={board}
-                deadlineAt={graceActive ? undefined : board && phase.data?.deadlineAt}
+                board={boardView.showingFinalBoard ? undefined : board}
+                deadlineAt={
+                  graceActive || viewingPast || !active ? undefined : phase.data?.deadlineAt
+                }
               />
               <AppsDrawer />
               <UserMenu />
@@ -164,6 +193,33 @@ export function HUDLayout() {
           </HUDSlot>
 
           <HUDSlot position="top-center">
+            {viewingPast && (
+              <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-card/95 px-4 py-2 text-sm shadow-lg ring-1 ring-border backdrop-blur-sm">
+                <span className="font-semibold text-card-foreground">
+                  {boardView.viewedClock
+                    ? `Viewing ${phaseLabel(boardView.viewedClock)}`
+                    : boardView.viewFailed
+                      ? "Couldn't load that phase."
+                      : 'Loading that phase…'}
+                </span>
+                {boardView.viewFailed && (
+                  <button
+                    type="button"
+                    onClick={boardView.retryView}
+                    className="font-medium underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => viewPhase(null)}
+                  className="font-medium underline underline-offset-2"
+                >
+                  Back to {active ? 'the current phase' : 'the final board'}
+                </button>
+              </div>
+            )}
             {(status === 'finished' || status === 'abandoned') && (
               <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-card/95 px-4 py-2 text-sm shadow-lg ring-1 ring-border backdrop-blur-sm">
                 <span className="font-semibold text-card-foreground">
@@ -207,7 +263,7 @@ export function HUDLayout() {
             )}
           </HUDSlot>
 
-          {!mySeat?.locked && (
+          {!mySeat?.locked && !viewingPast && (
             <HUDSlot position="left">
               <GamePanel
                 expanded={gamePanelExpanded}
@@ -218,7 +274,19 @@ export function HUDLayout() {
             </HUDSlot>
           )}
 
-          {timelineOpen && <PhaseTimelineDrawer />}
+          {timelineOpen && (
+            <PhaseTimelineDrawer
+              phases={boardView.history.phases}
+              now={boardView.now}
+              selectedId={boardView.viewedPhaseId}
+              onSelect={viewPhase}
+              hasEarlier={boardView.history.hasEarlier}
+              loadingEarlier={boardView.history.loadingEarlier}
+              onLoadEarlier={() => void boardView.history.loadEarlier()}
+              failed={boardView.history.failed}
+              onRetry={boardView.history.retry}
+            />
+          )}
 
           <HUDSlot
             position="bottom-left"
@@ -258,7 +326,7 @@ export function HUDLayout() {
               board={board}
             />
             <ReadyBar
-              status={readiness.status}
+              status={viewingPast ? undefined : readiness.status}
               saving={orders.saving}
               votedSkip={readiness.votedSkip}
               pending={readiness.pending}
@@ -282,6 +350,7 @@ export function HUDLayout() {
             <ChatToggle unread={total} onClick={toggleChat} />
             <PhaseTimelineTrigger
               open={timelineOpen}
+              preview={timelinePreview}
               onClick={() => setTimelineOpen(!timelineOpen)}
             />
           </HUDSlot>
@@ -298,13 +367,15 @@ export function HUDLayout() {
                 setSelectedProvince(null);
               }}
             >
-              <OrderActions
-                provinceId={selectedProvince.id}
-                board={board}
-                entry={orders}
-                onPick={startPick}
-                onOrder={picking.finish}
-              />
+              {!viewingPast && (
+                <OrderActions
+                  provinceId={selectedProvince.id}
+                  board={board}
+                  entry={orders}
+                  onPick={startPick}
+                  onOrder={picking.finish}
+                />
+              )}
             </ProvincePopover>
           )}
 

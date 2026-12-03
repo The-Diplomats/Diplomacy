@@ -1,25 +1,17 @@
 import { type DbExecutor, type GameRow, games, players } from '@diplomacy/db';
-import { and, count, eq, inArray, notExists, type SQL, sql } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, inArray, notExists, type SQL, sql } from 'drizzle-orm';
+
+import type { ListPage, ListPosition } from '../games/cursor.js';
 
 export type Game = GameRow;
 export type GameStatus = Game['status'];
 
-// Where a game sits in the newest-first order. `createdAt` is Postgres's text form, which keeps the
-// microseconds a JS Date would drop.
-export interface GamePosition {
-  readonly createdAt: string;
-  readonly id: string;
-}
-
-export interface GamePage {
-  readonly limit: number;
-  // The last game of the previous page; omit for the first page.
-  readonly after?: GamePosition;
-}
+// What a list shows of a game: everything but the final board, which only a game's own page needs.
+export type ListedGameRow = Omit<Game, 'finalBoardState'>;
 
 export interface ListedGame {
-  readonly game: Game;
-  readonly position: GamePosition;
+  readonly game: ListedGameRow;
+  readonly position: ListPosition;
 }
 
 export interface GameRepository {
@@ -52,14 +44,14 @@ export interface GameRepository {
   listOpen(
     viewerId: string,
     statuses: readonly GameStatus[],
-    page: GamePage,
+    page: ListPage,
   ): Promise<ListedGame[]>;
 
   /** Games the user holds a seat in, newest first. */
   listForUser(
     userId: string,
     statuses: readonly GameStatus[],
-    page: GamePage,
+    page: ListPage,
   ): Promise<ListedGame[]>;
 
   /** Seats taken per game, for the given games. */
@@ -73,6 +65,8 @@ const NEWEST_FIRST = [
 ] as const;
 
 const CREATED_AT_TEXT = sql<string>`${games.createdAt}::text`;
+
+const { finalBoardState: _finalBoardState, ...LISTED_COLUMNS } = getTableColumns(games);
 
 export function createGameRepository(db: DbExecutor): GameRepository {
   return {
@@ -138,7 +132,7 @@ export function createGameRepository(db: DbExecutor): GameRepository {
         .from(players)
         .where(and(eq(players.gameId, games.id), eq(players.userId, viewerId)));
       const rows = await db
-        .select({ game: games, createdAtText: CREATED_AT_TEXT })
+        .select({ game: LISTED_COLUMNS, createdAtText: CREATED_AT_TEXT })
         .from(games)
         .where(
           and(
@@ -156,7 +150,7 @@ export function createGameRepository(db: DbExecutor): GameRepository {
 
     async listForUser(userId, statuses, { limit, after }) {
       const rows = await db
-        .select({ game: games, createdAtText: CREATED_AT_TEXT })
+        .select({ game: LISTED_COLUMNS, createdAtText: CREATED_AT_TEXT })
         .from(games)
         .innerJoin(players, eq(players.gameId, games.id))
         .where(
@@ -183,13 +177,19 @@ export function createGameRepository(db: DbExecutor): GameRepository {
 
 // Compares against the position the cursor carries, so no lookup is needed and a deleted or
 // hidden game can't affect or reveal anything.
-function olderThan(after: GamePosition | undefined): SQL | undefined {
+function olderThan(after: ListPosition | undefined): SQL | undefined {
   if (after === undefined) {
     return undefined;
   }
   return sql`(${games.createdAt}, ${games.id}) < (${after.createdAt}::timestamptz, ${after.id}::uuid)`;
 }
 
-function toListedGame({ game, createdAtText }: { game: Game; createdAtText: string }): ListedGame {
+function toListedGame({
+  game,
+  createdAtText,
+}: {
+  game: ListedGameRow;
+  createdAtText: string;
+}): ListedGame {
   return { game, position: { createdAt: createdAtText, id: game.id } };
 }

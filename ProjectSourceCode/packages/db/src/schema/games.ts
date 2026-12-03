@@ -1,9 +1,11 @@
+import type { BoardState } from '@diplomacy/game-types';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -37,6 +39,8 @@ export const games = pgTable(
     winnerPower: power('winner_power'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    // The board after the last resolution. No phase row holds it, since an ended game opens none.
+    finalBoardState: jsonb('final_board_state').$type<BoardState>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

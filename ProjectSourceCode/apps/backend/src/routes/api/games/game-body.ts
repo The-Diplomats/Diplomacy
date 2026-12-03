@@ -1,13 +1,14 @@
 import type { Game as GameBody, GameDetail, PhaseSummary } from '@diplomacy/contracts';
 
 import { MAX_PLAYERS, minimumHumans } from '../../../games/start.js';
-import type { Game } from '../../../repositories/games.js';
+import type { Game, ListedGameRow } from '../../../repositories/games.js';
 import type { Phase } from '../../../repositories/phases.js';
 import { db } from '../../../services/db.js';
+import { toBoardBody } from './phase-body.js';
 import { toPlayer } from './players.js';
 
 export function toGame(
-  game: Game,
+  game: ListedGameRow,
   playerCount: number,
   isMember: boolean,
   currentPhase: Phase | null,
@@ -39,6 +40,7 @@ export async function gameDetail(game: Game, viewerId: string): Promise<GameDeta
   return {
     game: toGame(game, seats.length, isMember, currentPhase),
     players: seats.map(toPlayer),
+    finalBoard: isMember && game.finalBoardState ? toBoardBody(game.finalBoardState) : null,
   };
 }
 

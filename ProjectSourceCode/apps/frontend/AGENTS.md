@@ -65,6 +65,16 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   does. Order saves and ready changes share one mutation scope (`phaseWritesScope`) so their answers arrive in order.
   The server doesn't say who voted to skip, so the player's own vote is remembered per grace period.
 
+## Timeline
+
+- **`useBoardView` (`features/game/timeline/`) decides which board is on screen**: the phase in progress, a past phase
+  picked in the timeline, or an ended game's `finalBoard`. A past phase draws every power's orders with their results;
+  `OrderArrows` fades a failed one and crosses it out. Order entry, Ready and the orders panel hide while a past phase
+  is up.
+- **History is under the game's key** (`['games', id, 'history']`), so the refetch on `phase:resolved` adds the new
+  entry. A resolved phase never changes, so its query is `staleTime: 'static'`, which even that refetch skips. An ended
+  game's board has the clock of a phase that never ran, so nothing names one for it.
+
 ## Realtime
 
 - **One socket per game page.** `GameSocketProvider` (`features/game/socket/`) owns it: it connects only for seated

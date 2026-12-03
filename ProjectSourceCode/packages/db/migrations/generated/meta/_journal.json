@@ -127,6 +127,13 @@
       "when": 1796254305399,
       "tag": "0017_nasty_killmonger",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796299898287,
+      "tag": "0018_lean_ulik",
+      "breakpoints": true
     }
   ]
 }

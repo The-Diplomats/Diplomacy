@@ -1,64 +1,52 @@
+import type { PhaseHistoryEntry } from '@diplomacy/contracts';
 import { useEffect, useRef, useState } from 'react';
 
-type Season = 'Spring' | 'Fall' | 'Winter';
-type PhaseKind = 'Movement' | 'Retreat' | 'Builds';
+import { phaseParts } from '../../../lib/phase-format';
+import { type Clock, SEASON_BG, seasonName } from '../timeline/clock';
 
-type Phase = {
-  id: string;
-  season: Season;
-  year: number;
-  kind: PhaseKind;
-  state: 'past' | 'current' | 'future';
+const DRAG_THRESHOLD_PX = 4;
+
+type Props = {
+  phases: PhaseHistoryEntry[];
+  /** The phase in progress, or the board the game ended on. */
+  now: { clock: Clock; ended: boolean } | null;
+  /** The past phase on the board, or null for the current one. */
+  selectedId: string | null;
+  onSelect: (phaseId: string | null) => void;
+  hasEarlier: boolean;
+  loadingEarlier: boolean;
+  onLoadEarlier: () => void;
+  /** The history couldn't load, as opposed to there being none. */
+  failed: boolean;
+  onRetry: () => void;
 };
 
-const MOCK_PHASES: Phase[] = [
-  { id: 'sp01m', season: 'Spring', year: 1901, kind: 'Movement', state: 'past' },
-  { id: 'sp01r', season: 'Spring', year: 1901, kind: 'Retreat', state: 'past' },
-  { id: 'fa01m', season: 'Fall', year: 1901, kind: 'Movement', state: 'past' },
-  { id: 'fa01r', season: 'Fall', year: 1901, kind: 'Retreat', state: 'past' },
-  { id: 'wi01b', season: 'Winter', year: 1901, kind: 'Builds', state: 'past' },
-  { id: 'sp02m', season: 'Spring', year: 1902, kind: 'Movement', state: 'past' },
-  { id: 'sp02r', season: 'Spring', year: 1902, kind: 'Retreat', state: 'past' },
-  { id: 'fa02m', season: 'Fall', year: 1902, kind: 'Movement', state: 'past' },
-  { id: 'fa02r', season: 'Fall', year: 1902, kind: 'Retreat', state: 'past' },
-  { id: 'wi02b', season: 'Winter', year: 1902, kind: 'Builds', state: 'past' },
-  { id: 'sp03m', season: 'Spring', year: 1903, kind: 'Movement', state: 'past' },
-  { id: 'sp03r', season: 'Spring', year: 1903, kind: 'Retreat', state: 'past' },
-  { id: 'fa03m', season: 'Fall', year: 1903, kind: 'Movement', state: 'past' },
-  { id: 'fa03r', season: 'Fall', year: 1903, kind: 'Retreat', state: 'past' },
-  { id: 'wi03b', season: 'Winter', year: 1903, kind: 'Builds', state: 'past' },
-  { id: 'sp04m', season: 'Spring', year: 1904, kind: 'Movement', state: 'past' },
-  { id: 'sp04r', season: 'Spring', year: 1904, kind: 'Retreat', state: 'past' },
-  { id: 'fa04m', season: 'Fall', year: 1904, kind: 'Movement', state: 'current' },
-];
-
-const SEASON_BG: Record<Season, string> = {
-  Spring: 'bg-gradient-to-b from-emerald-500/25 to-emerald-800/10',
-  Fall: 'bg-gradient-to-b from-amber-500/25 to-orange-800/10',
-  Winter: 'bg-gradient-to-b from-slate-400/25 to-slate-700/10',
-};
-
-export function PhaseTimelineDrawer() {
+export function PhaseTimelineDrawer({
+  phases,
+  now,
+  selectedId,
+  onSelect,
+  hasEarlier,
+  loadingEarlier,
+  onLoadEarlier,
+  failed,
+  onRetry,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const startRef = useRef<{ x: number; scrollLeft: number }>({ x: 0, scrollLeft: 0 });
+  const startRef = useRef<{ x: number; scrollLeft: number; moved: boolean }>({
+    x: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
   const [dragging, setDragging] = useState(false);
 
+  // Opens on the newest phases, at the right-hand end.
   useEffect(() => {
     const element = scrollRef.current;
-    if (!element) {
-      return;
+    if (element) {
+      element.scrollLeft = element.scrollWidth;
     }
-    element.scrollLeft = element.scrollWidth;
   }, []);
-
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    const element = scrollRef.current;
-    if (!element) {
-      return;
-    }
-    startRef.current = { x: event.clientX, scrollLeft: element.scrollLeft };
-    setDragging(true);
-  };
 
   useEffect(() => {
     if (!dragging) {
@@ -70,6 +58,7 @@ export function PhaseTimelineDrawer() {
         return;
       }
       const delta = event.clientX - startRef.current.x;
+      startRef.current.moved ||= Math.abs(delta) > DRAG_THRESHOLD_PX;
       element.scrollLeft = startRef.current.scrollLeft - delta;
     };
     const onUp = () => setDragging(false);
@@ -83,6 +72,22 @@ export function PhaseTimelineDrawer() {
     };
   }, [dragging]);
 
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const element = scrollRef.current;
+    if (!element) {
+      return;
+    }
+    startRef.current = { x: event.clientX, scrollLeft: element.scrollLeft, moved: false };
+    setDragging(true);
+  };
+
+  // A drag that ends over a tile isn't a choice of that tile; a keyboard press (detail 0) always is.
+  const select = (event: React.MouseEvent, phaseId: string | null) => {
+    if (event.detail === 0 || !startRef.current.moved) {
+      onSelect(phaseId);
+    }
+  };
+
   return (
     <div className="pointer-events-auto absolute inset-x-[2.5%] bottom-[3.5%] flex h-[112px] items-stretch rounded bg-card/95 py-2 pr-2 pl-[128px] shadow-xl ring-1 ring-border backdrop-blur-sm">
       <div
@@ -93,30 +98,100 @@ export function PhaseTimelineDrawer() {
         onPointerDown={onPointerDown}
       >
         <div className="ml-auto flex w-max items-stretch gap-2">
-          {MOCK_PHASES.map((phase) => {
-            const current = phase.state === 'current';
-            return (
+          {hasEarlier && (
+            <button
+              type="button"
+              onClick={onLoadEarlier}
+              disabled={loadingEarlier}
+              className="w-[120px] shrink-0 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition hover:border-foreground/40 hover:text-foreground disabled:opacity-60"
+            >
+              {loadingEarlier ? 'Loading…' : 'Load earlier'}
+            </button>
+          )}
+          {failed && (
+            <span className="flex items-center gap-2 self-center px-4 text-xs text-muted-foreground">
+              <span>Couldn't load the earlier phases.</span>
               <button
-                key={phase.id}
                 type="button"
-                className={`relative flex h-full w-[180px] shrink-0 flex-col items-center justify-center rounded-lg border bg-clip-padding transition-shadow ${SEASON_BG[phase.season]} ${
-                  current
-                    ? 'border-2 border-foreground'
-                    : 'border-border hover:border-foreground/40 hover:shadow-md hover:shadow-foreground/15'
-                }`}
+                onClick={onRetry}
+                className="font-medium text-foreground underline underline-offset-2"
               >
-                <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  {phase.season}
-                </span>
-                <span className="text-3xl font-bold text-foreground">{phase.year}</span>
-                <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
-                  {phase.kind}
-                </span>
+                Retry
               </button>
-            );
-          })}
+            </span>
+          )}
+          {phases.length === 0 && !now && !failed && (
+            <span className="self-center px-4 text-xs text-muted-foreground italic">
+              No phases yet.
+            </span>
+          )}
+          {phases.map((phase) => (
+            <PhaseTile
+              key={phase.id}
+              clock={phase}
+              selected={selectedId === phase.id}
+              onClick={(event) => select(event, phase.id)}
+            />
+          ))}
+          {now && (
+            <PhaseTile
+              clock={now.clock}
+              selected={selectedId === null}
+              label={now.ended ? 'Final board' : 'Now'}
+              final={now.ended}
+              onClick={(event) => select(event, null)}
+            />
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+function PhaseTile({
+  clock,
+  selected,
+  label,
+  final = false,
+  onClick,
+}: {
+  clock: Clock;
+  selected: boolean;
+  label?: string;
+  /** The board an ended game finished on: its clock is a phase that never ran, so it isn't shown. */
+  final?: boolean;
+  onClick: (event: React.MouseEvent) => void;
+}) {
+  const season = final ? 'Winter' : seasonName(clock);
+  const { when, phase } = final ? { when: 'Final board', phase: 'Game over' } : phaseParts(clock);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      aria-label={
+        final
+          ? `Final board, ${clock.year}`
+          : label
+            ? `${label}: ${when} ${phase}`
+            : `${when} ${phase}`
+      }
+      className={`relative flex h-full w-[180px] shrink-0 flex-col items-center justify-center rounded-lg border bg-clip-padding transition-shadow ${SEASON_BG[season]} ${
+        selected
+          ? 'border-2 border-foreground'
+          : 'border-border hover:border-foreground/40 hover:shadow-md hover:shadow-foreground/15'
+      }`}
+    >
+      {label && !final && (
+        <span className="absolute top-1.5 right-2 text-[9px] font-bold tracking-wider text-foreground uppercase">
+          {label}
+        </span>
+      )}
+      <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+        {final ? 'Final board' : season}
+      </span>
+      <span className="text-3xl font-bold text-foreground">{clock.year}</span>
+      <span className="text-[10px] tracking-wider text-muted-foreground uppercase">{phase}</span>
+    </button>
   );
 }

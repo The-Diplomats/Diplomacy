@@ -125,9 +125,15 @@ GameDetail:
       type: array
       items:
         $ref: '#/Player'
+    finalBoard:
+      description: The board after the game's last resolution; null until the game has ended.
+      oneOf:
+        - $ref: ./phases.yaml#/BoardState
+        - type: 'null'
   required:
     - game
     - players
+    - finalBoard
 
 CreateGameRequest:
   type: object

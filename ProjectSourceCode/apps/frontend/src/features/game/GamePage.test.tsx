@@ -1,4 +1,4 @@
-import type { GameDetail, OrderInput, Phase } from '@diplomacy/contracts';
+import type { OrderInput, Phase } from '@diplomacy/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
@@ -7,6 +7,7 @@ import { page } from 'vitest/browser';
 
 import { createFakeSocket } from '../../test/fake-socket';
 import {
+  makeDetail,
   makeGame,
   makePhase,
   makePlayer,
@@ -20,6 +21,8 @@ import { GamePage } from './GamePage';
 import { currentPhaseQueryKey } from './hooks';
 
 const SESSION_LAG_MS = 100;
+
+type DetailInput = Parameters<typeof makeDetail>[0];
 
 const me = makePlayer({ userId: testUser.id, username: testUser.username });
 const host = makePlayer({ username: 'host' });
@@ -347,6 +350,124 @@ describe('GamePage', () => {
       .not.toBeInTheDocument();
   });
 
+  test("shows a past phase with every power's orders, then goes back to the current one", async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    const board = mockBoard();
+    board.setPhase(makePhase({ boardState: { ...makePhase().boardState, season: 'fall' } }));
+    const spring = makePhase();
+    const resolvedAt = new Date().toISOString();
+    worker.use(
+      http.get('/api/games/:gameId/phases', () =>
+        HttpResponse.json({
+          phases: [
+            { id: spring.id, year: 1901, season: 'spring', phaseType: 'movement', resolvedAt },
+          ],
+          nextCursor: null,
+        }),
+      ),
+      http.get(`/api/games/:gameId/phases/${spring.id}`, () =>
+        HttpResponse.json({
+          id: spring.id,
+          gameId: game.id,
+          phaseType: 'movement',
+          resolvedAt,
+          boardState: spring.boardState,
+          orders: [
+            {
+              power: 'france',
+              order: { action: 'move', unit: 'par', to: 'bur' },
+              result: 'bounced',
+            },
+            {
+              power: 'germany',
+              order: { action: 'move', unit: 'mun', to: 'ruh' },
+              result: 'success',
+            },
+          ],
+        }),
+      ),
+    );
+    await renderGame(game.id);
+    await expect.element(page.getByText('Fall 1901')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open phase timeline' }).click();
+    await page.getByRole('button', { name: 'Spring 1901 Movement', exact: true }).click();
+
+    await expect.element(page.getByText('Viewing Spring 1901 · Movement')).toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Expand orders' }))
+      .not.toBeInTheDocument();
+    // The bounced move is crossed out: one cross, drawn as two strokes over their outlines.
+    await expect.poll(() => document.querySelectorAll('line[stroke="#b91c1c"]').length).toBe(2);
+
+    await page.getByRole('button', { name: 'Back to the current phase' }).click();
+    await expect.element(page.getByRole('button', { name: 'Expand orders' })).toBeVisible();
+    expect(document.querySelectorAll('line[stroke="#b91c1c"]')).toHaveLength(0);
+  });
+
+  test("says when a past phase can't load, and loads it on retry", async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    mockBoard();
+    const spring = makePhase();
+    const resolvedAt = new Date().toISOString();
+    let failing = true;
+    worker.use(
+      http.get('/api/games/:gameId/phases', () =>
+        HttpResponse.json({
+          phases: [
+            { id: spring.id, year: 1901, season: 'spring', phaseType: 'movement', resolvedAt },
+          ],
+          nextCursor: null,
+        }),
+      ),
+      http.get(`/api/games/:gameId/phases/${spring.id}`, () =>
+        failing
+          ? problemResponse(429, 'Too many requests.')
+          : HttpResponse.json({
+              id: spring.id,
+              gameId: game.id,
+              phaseType: 'movement',
+              resolvedAt,
+              boardState: spring.boardState,
+              orders: [],
+            }),
+      ),
+    );
+    await renderGame(game.id);
+    await page.getByRole('button', { name: 'Open phase timeline' }).click();
+    await page.getByRole('button', { name: 'Spring 1901 Movement', exact: true }).click();
+
+    await expect.element(page.getByText("Couldn't load that phase.")).toBeVisible();
+    failing = false;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect.element(page.getByText('Viewing Spring 1901 · Movement')).toBeVisible();
+  });
+
+  test('opens an ended game on the board it finished on', async () => {
+    const finalBoard = { ...makePhase().boardState, season: 'fall' as const };
+    const game = mockGame({
+      game: makeGame({ status: 'finished', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+      finalBoard,
+    });
+    mockBoard();
+    await renderGame(game.id);
+
+    await expect.element(page.getByText('This game is over.')).toBeVisible();
+    // The final board's own clock is a phase that never ran, so no phase is named for it.
+    await expect.element(page.getByRole('button', { name: 'Open phase timeline' })).toBeVisible();
+    await expect.poll(() => document.querySelectorAll('.flat-piece').length).toBeGreaterThan(0);
+    await expect.element(page.getByText('Fall 1901')).not.toBeInTheDocument();
+    await page.getByRole('button', { name: 'Open phase timeline' }).click();
+    await expect.element(page.getByRole('button', { name: 'Final board, 1901' })).toBeVisible();
+  });
+
   test('sends everyone back to the lobby when the game is cancelled', async () => {
     const game = mockGame({
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),
@@ -526,8 +647,8 @@ function renderGame(gameId: string, socket = createFakeSocket().socket) {
 }
 
 /** Serves GET /api/games/:id from state a test can change, as the server would after an event. */
-function mockGame(initial: GameDetail) {
-  let detail = initial;
+function mockGame(initial: DetailInput) {
+  let detail = makeDetail(initial);
   let gone = false;
   let gameServed = () => {};
   const firstGameServed = new Promise<void>((resolve) => (gameServed = resolve));
@@ -548,8 +669,8 @@ function mockGame(initial: GameDetail) {
     get detail() {
       return detail;
     },
-    set(next: GameDetail) {
-      detail = next;
+    set(next: DetailInput) {
+      detail = makeDetail(next);
     },
     remove() {
       gone = true;
@@ -576,6 +697,9 @@ function mockBoard() {
       return HttpResponse.json({ messages: [] });
     }),
     http.get('/api/games/:gameId/phases/current', () => HttpResponse.json(phase)),
+    http.get('/api/games/:gameId/phases', () =>
+      HttpResponse.json({ phases: [], nextCursor: null }),
+    ),
     http.get('/api/games/:gameId/phases/current/orders', () => HttpResponse.json([])),
     http.get('/api/games/:gameId/phases/current/legal-orders', () =>
       HttpResponse.json({ orders: [] }),
