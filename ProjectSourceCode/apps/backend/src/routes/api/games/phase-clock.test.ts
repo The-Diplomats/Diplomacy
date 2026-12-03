@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Game, GameDetail } from '@diplomacy/contracts';
+import type { Game, GameDetail, ReadinessStatus } from '@diplomacy/contracts';
 import { type DbClient, games, phases } from '@diplomacy/db';
 import {
   AI_TURN_EARLIEST_MS,
@@ -84,7 +84,7 @@ describe('phase clock', () => {
     }
   });
 
-  test('the last player to ready swaps the deadline for grace, and un-ready re-arms it', async () => {
+  test('the last player to ready swaps the deadline for grace until it ends, and un-ready re-arms it', async () => {
     const { gameId, clients } = await startedGame(7);
     const [first, ...others] = clients;
     const phase = await currentPhase(gameId);
@@ -93,20 +93,27 @@ describe('phase clock', () => {
     }
 
     for (const client of clients.slice(0, 6)) {
-      await client.post(`/games/${gameId}/phases/current/ready`);
+      await client.post(`/games/${gameId}/phases/${phase.id}/ready`);
     }
     // Six of seven ready: still the deadline, untouched.
     expect(await armedJobs(phase.id)).toEqual([
       { id: `deadline-${phase.id}-0`, gen: 0, delay: expect.any(Number) },
     ]);
 
-    await others.at(-1)?.post(`/games/${gameId}/phases/current/ready`);
-    expect(await armedJobs(phase.id)).toEqual([
-      { id: `grace-${phase.id}-1`, gen: 1, delay: GRACE_PERIOD_MS },
-    ]);
-    expect((await currentPhase(gameId)).schedulerGen).toBe(1);
+    const openedAt = Date.now();
+    await others.at(-1)?.post(`/games/${gameId}/phases/${phase.id}/ready`);
+    const graced = await armedJobs(phase.id);
+    expect(graced).toEqual([{ id: `grace-${phase.id}-1`, gen: 1, delay: expect.any(Number) }]);
+    expect(Math.abs(GRACE_PERIOD_MS - (graced[0]?.delay ?? 0))).toBeLessThan(5_000);
+    const inGrace = await currentPhase(gameId);
+    expect(inGrace.schedulerGen).toBe(1);
+    // The job and the stored end agree on when grace closes.
+    expect(
+      Math.abs((inGrace.graceEndsAt?.getTime() ?? 0) - (openedAt + GRACE_PERIOD_MS)),
+    ).toBeLessThan(5_000);
 
-    await first.delete(`/games/${gameId}/phases/current/ready`);
+    await first.delete(`/games/${gameId}/phases/${phase.id}/ready`);
+    expect((await currentPhase(gameId)).graceEndsAt).toBeNull();
     const rearmed = await armedJobs(phase.id);
     expect(rearmed).toEqual([{ id: `deadline-${phase.id}-2`, gen: 2, delay: expect.any(Number) }]);
     // The original deadline, not a fresh 24 hours.
@@ -114,18 +121,22 @@ describe('phase clock', () => {
     expect(Math.abs((rearmed[0]?.delay ?? 0) - remaining)).toBeLessThan(10_000);
   });
 
-  test('a unanimous skip vote resolves immediately', async () => {
+  test('a unanimous skip vote resolves immediately, still reporting when grace would have ended', async () => {
     const { gameId, clients } = await startedGame(7);
     const phase = await currentPhase(gameId);
     for (const client of clients) {
-      await client.post(`/games/${gameId}/phases/current/ready`);
+      await client.post(`/games/${gameId}/phases/${phase.id}/ready`);
     }
+    let lastVote: ReadinessStatus | undefined;
     for (const client of clients) {
-      await client.post(`/games/${gameId}/phases/current/skip-grace`);
+      lastVote = (await client.post(`/games/${gameId}/phases/${phase.id}/skip-grace`))
+        .body as ReadinessStatus;
     }
     expect(await armedJobs(phase.id)).toEqual([
       { id: `immediate-${phase.id}-2`, gen: 2, delay: 0 },
     ]);
+    // Grace is still on until the phase resolves, so its end isn't dropped.
+    expect(lastVote).toMatchObject({ graceActive: true, graceEndsAt: expect.any(String) });
   });
 
   test('editing orders while grace runs re-arms the deadline', async () => {
@@ -133,9 +144,9 @@ describe('phase clock', () => {
     const [first] = clients;
     const phase = await currentPhase(gameId);
     for (const client of clients) {
-      await client.post(`/games/${gameId}/phases/current/ready`);
+      await client.post(`/games/${gameId}/phases/${phase.id}/ready`);
     }
-    await first?.put(`/games/${gameId}/phases/current/orders`, { orders: [] });
+    await first?.put(`/games/${gameId}/phases/${phase.id}/orders`, { orders: [] });
     expect(await armedJobs(phase.id)).toEqual([
       { id: `deadline-${phase.id}-2`, gen: 2, delay: expect.any(Number) },
     ]);

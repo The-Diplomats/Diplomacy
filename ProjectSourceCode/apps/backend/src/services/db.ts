@@ -1,4 +1,5 @@
 import { type DbClient, type DbExecutor } from '@diplomacy/db';
+import type { PgTransactionConfig } from 'drizzle-orm/pg-core';
 
 import { createGameRepository, type GameRepository } from '../repositories/games.js';
 import { createMessageRepository, type MessageRepository } from '../repositories/messages.js';
@@ -48,11 +49,12 @@ export function initDb(client: DbClient): void {
 /** Runs `work` in one transaction; everything it writes commits together or not at all. */
 export async function withTransaction<Result>(
   work: (transaction: TransactionDb) => Promise<Result>,
+  config?: PgTransactionConfig,
 ): Promise<Result> {
   if (!_client) {
     throw new Error('initDb must run before withTransaction');
   }
-  return _client.transaction((tx) => work(transactionRepositories(tx)));
+  return _client.transaction((tx) => work(transactionRepositories(tx)), config);
 }
 
 export async function shutdownDb(): Promise<void> {

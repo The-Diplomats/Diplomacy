@@ -46,6 +46,7 @@ import {
   type AiTurnJobData,
   type ClockChange,
   ensureResolution,
+  graceEndsAt,
   liveTrigger,
   type PhaseClockQueue,
   planClockChange,
@@ -376,20 +377,24 @@ async function commitTurn(
   if (!change) {
     return { kind: 'committed', after, sent, clock: null };
   }
-  // Same rule as the routes: a trigger change moves the generation on in the same transaction.
+  // Same rule as the routes: a trigger change moves the generation on and opens or closes the
+  // grace window in the same transaction.
   const [bumped] = await transaction
     .update(phases)
-    .set({ schedulerGen: sql`${phases.schedulerGen} + 1` })
+    .set({
+      schedulerGen: sql`${phases.schedulerGen} + 1`,
+      graceEndsAt: graceEndsAt(change, phase.graceEndsAt),
+    })
     .where(eq(phases.id, phaseId))
-    .returning({ schedulerGen: phases.schedulerGen });
+    .returning();
   if (!bumped) {
     throw new Error(`No phase ${phaseId} to reschedule`);
   }
   return {
     kind: 'committed',
-    after,
+    after: { ...after, phase: bumped },
     sent,
-    clock: { phase, change, previousGen: phase.schedulerGen, nextGen: bumped.schedulerGen },
+    clock: { phase: bumped, change, previousGen: phase.schedulerGen, nextGen: bumped.schedulerGen },
   };
 }
 
@@ -479,7 +484,7 @@ async function swapClock(clock: PhaseClockQueue, pending: PendingClock): Promise
 // Arms the live trigger unless its job is already pending; a no-op in the usual replay.
 async function rearm(clock: PhaseClockQueue, phase: PhaseRow, trigger: ResolveTrigger) {
   const data = { gameId: phase.gameId, phaseId: phase.id, trigger, gen: phase.schedulerGen };
-  if (await ensureResolution(clock, data, triggerDelayMs(trigger, phase.deadlineAt))) {
+  if (await ensureResolution(clock, data, triggerDelayMs(trigger, phase))) {
     logger.warn(data, 'replayed ai turn found its phase without a resolve job; armed it');
   }
 }

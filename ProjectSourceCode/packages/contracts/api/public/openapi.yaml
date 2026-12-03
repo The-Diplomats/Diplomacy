@@ -87,10 +87,12 @@ paths:
     $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1orders'
   /games/{gameId}/phases/current/legal-orders:
     $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1legal-orders'
-  /games/{gameId}/phases/current/ready:
-    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1ready'
-  /games/{gameId}/phases/current/skip-grace:
-    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1current~1skip-grace'
+  /games/{gameId}/phases/{phaseId}/orders:
+    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1{phaseId}~1orders'
+  /games/{gameId}/phases/{phaseId}/ready:
+    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1{phaseId}~1ready'
+  /games/{gameId}/phases/{phaseId}/skip-grace:
+    $ref: './paths/phases.yaml#/paths/~1games~1{gameId}~1phases~1{phaseId}~1skip-grace'
 
   /games/{gameId}/messages:
     $ref: './paths/messages.yaml#/paths/~1games~1{gameId}~1messages'

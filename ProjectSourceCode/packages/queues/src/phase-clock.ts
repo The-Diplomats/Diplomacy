@@ -93,6 +93,25 @@ export function phaseDeadlineAt(
   return new Date(now.getTime() + seconds * 1000);
 }
 
+/**
+ * When grace closes after a clock change: a full window on entering it, null on leaving it for the
+ * deadline. A unanimous skip keeps `current`, since grace stays active until the phase resolves.
+ */
+export function graceEndsAt(
+  change: ClockChange,
+  current: Date | null,
+  now = new Date(),
+): Date | null {
+  switch (change.to) {
+    case 'grace':
+      return new Date(now.getTime() + GRACE_PERIOD_MS);
+    case 'immediate':
+      return current;
+    case 'deadline':
+      return null;
+  }
+}
+
 /** The job swap a readiness change calls for, or null when the armed trigger stays the same. */
 export function planClockChange(
   before: ReadinessSummary,
@@ -104,19 +123,22 @@ export function planClockChange(
 }
 
 // A re-armed deadline keeps its original time: leaving grace pauses the deadline, it doesn't
-// reset it, so un-readying can't be used to stall a phase.
+// reset it, so un-readying can't be used to stall a phase. A re-armed grace window keeps its end
+// the same way.
 export function triggerDelayMs(
   trigger: ResolveTrigger,
-  deadlineAt: Date,
+  phase: { readonly deadlineAt: Date; readonly graceEndsAt: Date | null },
   now = new Date(),
 ): number {
   switch (trigger) {
     case 'immediate':
       return 0;
     case 'grace':
-      return GRACE_PERIOD_MS;
+      return phase.graceEndsAt
+        ? Math.max(0, phase.graceEndsAt.getTime() - now.getTime())
+        : GRACE_PERIOD_MS;
     case 'deadline':
-      return Math.max(0, deadlineAt.getTime() - now.getTime());
+      return Math.max(0, phase.deadlineAt.getTime() - now.getTime());
   }
 }
 
@@ -154,7 +176,12 @@ export async function ensureResolution(
  */
 export async function swapResolution(
   queue: PhaseClockQueue,
-  phase: { readonly id: string; readonly gameId: string; readonly deadlineAt: Date },
+  phase: {
+    readonly id: string;
+    readonly gameId: string;
+    readonly deadlineAt: Date;
+    readonly graceEndsAt: Date | null;
+  },
   change: ClockChange,
   previousGen: number,
   nextGen: number,
@@ -164,7 +191,7 @@ export async function swapResolution(
   await scheduleResolution(
     queue,
     { ...job, trigger: change.to, gen: nextGen },
-    triggerDelayMs(change.to, phase.deadlineAt),
+    triggerDelayMs(change.to, phase),
   );
 }
 

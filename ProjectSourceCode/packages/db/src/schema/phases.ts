@@ -49,6 +49,11 @@ export const phases = pgTable(
     // Prevents outdated scheduler jobs from resolving a phase.
     schedulerGen: integer('scheduler_gen').notNull().default(0),
 
+    // When the grace window closes; set while everyone who must act is ready, null otherwise.
+    graceEndsAt: timestamp('grace_ends_at', {
+      withTimezone: true,
+    }),
+
     // Null until the phase has been resolved.
     resolvedAt: timestamp('resolved_at', {
       withTimezone: true,

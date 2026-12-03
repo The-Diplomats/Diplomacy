@@ -66,6 +66,7 @@ export function makePhase(overrides: Partial<Phase> = {}): Phase {
       affectedCount: 7,
       graceActive: false,
       skipGraceVotes: 0,
+      graceEndsAt: null,
     },
     ...overrides,
   };

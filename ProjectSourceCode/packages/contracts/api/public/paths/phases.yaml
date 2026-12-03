@@ -72,16 +72,50 @@ paths:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
-    put:
-      operationId: putCurrentOrders
+
+  /games/{gameId}/phases/current/legal-orders:
+    get:
+      operationId: getCurrentLegalOrders
       tags:
         - Orders
-      summary: Replace or update own current-phase orders
+      summary: List every order the caller may give this phase
+      description: Empty when the caller has nothing to do this phase. Group by `unit` for an order-entry UI.
+      parameters:
+        - $ref: ../components/parameters/common.yaml#/GameId
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/phases.yaml#/LegalOrderList
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
+
+  /games/{gameId}/phases/{phaseId}/orders:
+    put:
+      operationId: putPhaseOrders
+      tags:
+        - Orders
+      summary: Replace own orders for a phase
       description:
-        Replaces the caller's whole order set for the current phase; units left out get default orders at resolution.
+        Replaces the caller's whole order set for the phase; units left out get default orders at resolution.
         Saving orders while ready marks the caller not ready again.
       parameters:
         - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/PhaseId
       requestBody:
         required: true
         content:
@@ -116,13 +150,13 @@ paths:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '404':
-          description: Not found
+          description: The game isn't one the caller plays in, or the phase isn't one of its phases
           content:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '409':
-          description: Conflict
+          description: The phase has already resolved
           content:
             application/json:
               schema:
@@ -136,45 +170,15 @@ paths:
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
 
-  /games/{gameId}/phases/current/legal-orders:
-    get:
-      operationId: getCurrentLegalOrders
-      tags:
-        - Orders
-      summary: List every order the caller may give this phase
-      description: Empty when the caller has nothing to do this phase. Group by `unit` for an order-entry UI.
-      parameters:
-        - $ref: ../components/parameters/common.yaml#/GameId
-      responses:
-        '200':
-          description: Successful response
-          content:
-            application/json:
-              schema:
-                $ref: ../components/schemas/phases.yaml#/LegalOrderList
-        '401':
-          description: Not authenticated
-          content:
-            application/json:
-              schema:
-                $ref: ../components/schemas/common.yaml#/ProblemDetails
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: ../components/schemas/common.yaml#/ProblemDetails
-        '429':
-          $ref: ../components/responses/common.yaml#/RateLimited
-
-  /games/{gameId}/phases/current/ready:
+  /games/{gameId}/phases/{phaseId}/ready:
     post:
-      operationId: postCurrentReady
+      operationId: postPhaseReady
       tags:
         - Ready
       summary: Mark player ready
       parameters:
         - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/PhaseId
       responses:
         '200':
           description: Successful response
@@ -182,6 +186,12 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/phases.yaml#/ReadinessStatus
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
         '401':
           description: Not authenticated
           content:
@@ -195,13 +205,13 @@ paths:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '404':
-          description: Not found
+          description: The game isn't one the caller plays in, or the phase isn't one of its phases
           content:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '409':
-          description: Conflict
+          description: The phase has already resolved, or the caller has nothing to do in it
           content:
             application/json:
               schema:
@@ -209,12 +219,13 @@ paths:
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
     delete:
-      operationId: deleteCurrentReady
+      operationId: deletePhaseReady
       tags:
         - Ready
       summary: Un-ready player; cancel grace if necessary
       parameters:
         - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/PhaseId
       responses:
         '200':
           description: Successful response
@@ -222,6 +233,12 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/phases.yaml#/ReadinessStatus
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
         '401':
           description: Not authenticated
           content:
@@ -235,13 +252,13 @@ paths:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '404':
-          description: Not found
+          description: The game isn't one the caller plays in, or the phase isn't one of its phases
           content:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '409':
-          description: Conflict
+          description: The phase has already resolved, or the caller has nothing to do in it
           content:
             application/json:
               schema:
@@ -249,14 +266,15 @@ paths:
         '429':
           $ref: ../components/responses/common.yaml#/RateLimited
 
-  /games/{gameId}/phases/current/skip-grace:
+  /games/{gameId}/phases/{phaseId}/skip-grace:
     post:
-      operationId: postCurrentSkipGrace
+      operationId: postPhaseSkipGrace
       tags:
         - Ready
       summary: Vote to skip 30-second grace period
       parameters:
         - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/PhaseId
       responses:
         '200':
           description: Successful response
@@ -264,6 +282,12 @@ paths:
             application/json:
               schema:
                 $ref: ../components/schemas/phases.yaml#/ReadinessStatus
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
         '401':
           description: Not authenticated
           content:
@@ -277,13 +301,15 @@ paths:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '404':
-          description: Not found
+          description: The game isn't one the caller plays in, or the phase isn't one of its phases
           content:
             application/json:
               schema:
                 $ref: ../components/schemas/common.yaml#/ProblemDetails
         '409':
-          description: Conflict
+          description:
+            The phase has already resolved, the caller has nothing to do in it, or grace hasn't started because someone
+            who must act isn't ready yet
           content:
             application/json:
               schema:

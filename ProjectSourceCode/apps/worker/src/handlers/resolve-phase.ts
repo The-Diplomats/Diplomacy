@@ -304,7 +304,7 @@ async function resolveLocked(
 async function arm(clock: PhaseClockQueue, { phase, trigger }: NextPhase): Promise<void> {
   const data = { gameId: phase.gameId, phaseId: phase.id, trigger, gen: phase.schedulerGen };
   try {
-    await ensureResolution(clock, data, triggerDelayMs(trigger, phase.deadlineAt));
+    await ensureResolution(clock, data, triggerDelayMs(trigger, phase));
   } catch (err) {
     logger.error({ err, ...data }, 'arming the phase clock failed; reconcile arms it once overdue');
   }
