@@ -17,6 +17,8 @@ const entry: OrderEntry = {
   ],
   rejected: new Map([['par', 'Burgundy is taken']]),
   saving: false,
+  loadError: null,
+  retry: () => {},
   setOrder: () => {},
   clearOrder: () => {},
 };

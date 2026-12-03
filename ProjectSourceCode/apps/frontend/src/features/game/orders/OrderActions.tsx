@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Button } from '../../../components/ui/button';
 import { Separator } from '../../../components/ui/separator';
 import { locationName } from '../names';
+import { OrdersLoadFailed } from './OrdersLoadFailed';
 import { type Pick, provinceOf, type TargetedAction } from './targeting';
 import type { OrderEntry } from './use-orders';
 import { orderAction } from './wording';
@@ -26,6 +27,16 @@ type Props = {
 
 /** The orders the player can give from this province, and the one they gave. */
 export function OrderActions({ provinceId, board, entry, onPick, onOrder }: Props) {
+  if (entry.loadError) {
+    return (
+      <>
+        <Separator />
+        <div className="p-3">
+          <OrdersLoadFailed error={entry.loadError} onRetry={entry.retry} />
+        </div>
+      </>
+    );
+  }
   const here = entry.legal.filter((order) => provinceOf(order.unit) === provinceId);
   if (here.length === 0) {
     return null;

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { describe, expect, test, vi } from 'vitest';
 import { renderHook } from 'vitest-browser-react';
 
-import { worker } from '../../../test/msw';
+import { problemResponse, worker } from '../../../test/msw';
 import { useOrders } from './use-orders';
 
 const GAME_ID = 'game-1';
@@ -42,6 +42,40 @@ describe('useOrders', () => {
     expect(result.current.orders).toEqual([builds[1]]);
   });
 
+  test('keeps a change still saving when a refetch lands first, so the next save carries it', async () => {
+    const moves: OrderInput[] = [
+      { action: 'hold', unit: 'par' },
+      { action: 'hold', unit: 'bre' },
+    ];
+    let releaseFirstSave = () => {};
+    const server = mockServer({
+      legal: moves,
+      firstSave: new Promise<void>((resolve) => (releaseFirstSave = resolve)),
+    });
+    const { result, queryClient } = await renderOrders();
+    await expect.poll(() => result.current.legal).toEqual(moves);
+
+    result.current.setOrder(moves[0]!);
+    await queryClient.refetchQueries({ queryKey: ['games', GAME_ID] });
+    result.current.setOrder(moves[1]!);
+    releaseFirstSave();
+
+    await expect.poll(() => server.saved).toEqual(moves);
+  });
+
+  test('says when the orders fail to load, and loads them on retry', async () => {
+    const server = mockServer({ legal: builds });
+    server.failLoads(true);
+    const { result } = await renderOrders();
+
+    await expect.poll(() => result.current.loadError).toBeTruthy();
+    expect(result.current.legal).toEqual([]);
+    server.failLoads(false);
+    result.current.retry();
+    await expect.poll(() => result.current.legal).toEqual(builds);
+    expect(result.current.loadError).toBeNull();
+  });
+
   test('says when a build is refused, since its row goes once the orders reload', async () => {
     const server = mockServer({ legal: builds });
     const { result } = await renderOrders();
@@ -58,20 +92,32 @@ describe('useOrders', () => {
   });
 });
 
-function renderOrders() {
+async function renderOrders() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return renderHook(() => useOrders(GAME_ID, PHASE_ID), {
+  const view = await renderHook(() => useOrders(GAME_ID, PHASE_ID), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
   });
+  return { ...view, queryClient };
 }
 
-function mockServer({ legal, beforeSaved }: { legal: OrderInput[]; beforeSaved?: Promise<void> }) {
+function mockServer({
+  legal,
+  beforeSaved,
+  firstSave,
+}: {
+  legal: OrderInput[];
+  beforeSaved?: Promise<void>;
+  /** Holds the first save until it settles, so the test can act while it is on its way. */
+  firstSave?: Promise<void>;
+}) {
   let saved: OrderInput[] = [];
   let refusal: string | undefined;
+  let failing = false;
+  let saves = 0;
   const asOrders = (orders: OrderInput[]) =>
     orders.map((order) => ({ id: order.unit, order, result: null }));
   worker.use(
@@ -79,11 +125,18 @@ function mockServer({ legal, beforeSaved }: { legal: OrderInput[]; beforeSaved?:
       HttpResponse.json({ orders: legal }),
     ),
     http.get('/api/games/:gameId/phases/current/orders', async () => {
+      if (failing) {
+        return problemResponse(503, 'The server is busy.');
+      }
       await beforeSaved;
       return HttpResponse.json(asOrders(saved));
     }),
     http.put('/api/games/:gameId/phases/:phaseId/orders', async ({ request }) => {
       const { orders } = (await request.json()) as { orders: OrderInput[] };
+      saves += 1;
+      if (saves === 1) {
+        await firstSave;
+      }
       if (refusal) {
         return HttpResponse.json(
           {
@@ -105,6 +158,9 @@ function mockServer({ legal, beforeSaved }: { legal: OrderInput[]; beforeSaved?:
     },
     refuse(reason: string) {
       refusal = reason;
+    },
+    failLoads(fail: boolean) {
+      failing = fail;
     },
   };
 }

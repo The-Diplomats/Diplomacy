@@ -4,6 +4,7 @@ import { ChevronsLeft, ChevronsRight, ScrollText } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import { Separator } from '../../../components/ui/separator';
+import { OrdersLoadFailed } from '../orders/OrdersLoadFailed';
 import type { OrderEntry } from '../orders/use-orders';
 import { orderAction, unitLabel } from '../orders/wording';
 
@@ -58,7 +59,12 @@ export function GamePanel({ expanded, onToggle, entry, board }: Props) {
       </div>
       <Separator />
       <ul className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto px-4 py-3">
-        {rows.length === 0 && (
+        {entry.loadError ? (
+          <li>
+            <OrdersLoadFailed error={entry.loadError} onRetry={entry.retry} />
+          </li>
+        ) : null}
+        {rows.length === 0 && !entry.loadError && (
           <li className="text-xs text-muted-foreground italic">
             {canBuild ? 'Click a home supply centre to build.' : 'Nothing to order this phase.'}
           </li>

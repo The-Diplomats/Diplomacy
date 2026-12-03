@@ -42,6 +42,8 @@ async function clearOrder(page: Page, province: string): Promise<void> {
 function savedOrders(page: Page) {
   return page.waitForResponse(
     (response) =>
-      response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/orders'),
+      response.ok() &&
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname.endsWith('/orders'),
   );
 }

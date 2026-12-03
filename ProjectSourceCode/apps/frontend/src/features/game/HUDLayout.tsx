@@ -173,6 +173,7 @@ export function HUDLayout() {
                 pick={picking.pick}
                 choices={picking.choices}
                 board={board}
+                legal={orders.legal}
                 onOrder={picking.finish}
                 onCancel={() => startPick(null)}
               />

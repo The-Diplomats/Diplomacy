@@ -27,6 +27,9 @@ export type OrderEntry = {
   /** Units whose last order the server refused, with its reason. */
   rejected: ReadonlyMap<string, string>;
   saving: boolean;
+  /** Why the orders couldn't load, if they couldn't. */
+  loadError: unknown;
+  retry: () => void;
   setOrder: (order: OrderInput) => void;
   clearOrder: (unit: string) => void;
 };
@@ -46,6 +49,9 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
   const queryClient = useQueryClient();
   const key = ordersQueryKey(gameId, phaseId);
   const latest = useRef(0);
+  // The set the newest save sends. A refetch landing before that save does would drop its change
+  // from the cache, so the next change builds on this instead.
+  const unsaved = useRef<{ phaseId: string; orders: Order[] } | null>(null);
   const [rejected, setRejected] = useState<{ phaseId?: string; units: Map<string, string> }>({
     units: new Map(),
   });
@@ -69,6 +75,11 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
       // An earlier save finishing mustn't undo a later change still on its way.
       if (seq === latest.current) {
         queryClient.setQueryData(ordersQueryKey(gameId, savedPhaseId), saved);
+      }
+    },
+    onSettled: (_saved, _error, { seq }) => {
+      if (seq === latest.current) {
+        unsaved.current = null;
       }
     },
     onError: (error, { phaseId: savedPhaseId, orders, seq }) => {
@@ -120,7 +131,8 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
         return { ...before, units };
       });
       // Read at the moment of the change, so two changes in one render both count.
-      const next = change(current);
+      const next = change(unsaved.current?.phaseId === phaseId ? unsaved.current.orders : current);
+      unsaved.current = { phaseId, orders: next };
       void queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, next);
       latest.current += 1;
@@ -146,6 +158,13 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
     [submit],
   );
 
+  const { refetch: refetchMine } = mine;
+  const { refetch: refetchLegal } = legal;
+  const retry = useCallback(() => {
+    void refetchMine();
+    void refetchLegal();
+  }, [refetchLegal, refetchMine]);
+
   const orders = useMemo(() => (mine.data ?? NONE).map(({ order }) => order), [mine.data]);
   return {
     orders,
@@ -153,6 +172,8 @@ export function useOrders(gameId: string, phaseId: string | undefined): OrderEnt
     legal: (mine.data && legal.data) || NO_LEGAL_ORDERS,
     rejected: rejected.phaseId === phaseId ? rejected.units : NO_REJECTIONS,
     saving: save.isPending,
+    loadError: mine.error ?? legal.error,
+    retry,
     setOrder,
     clearOrder,
   };
