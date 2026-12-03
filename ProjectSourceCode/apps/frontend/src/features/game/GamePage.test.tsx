@@ -275,6 +275,8 @@ describe('GamePage', () => {
     game.set({ ...game.detail, players: [{ ...seat, afkCounter: 1 }] });
     let releasePhase = () => {};
     const phaseHeld = new Promise<void>((resolve) => (releasePhase = resolve));
+    // Released at the end even when an assertion fails, so cleanup isn't left waiting on it.
+    onTestFinished(() => releasePhase());
     worker.use(
       http.get('/api/games/:gameId/phases/current', async () => {
         await phaseHeld;
@@ -297,6 +299,7 @@ describe('GamePage', () => {
     await expect.element(page.getByText('Fall 1901')).toBeVisible();
     // Who must act changes with the phase, so Ready waits for the player's own readiness.
     await expect.element(page.getByRole('button', { name: /^Ready/ })).not.toBeInTheDocument();
+    await expect.element(page.getByText('Nothing to order this phase')).not.toBeInTheDocument();
     expect(info).toHaveBeenCalledWith('Spring 1901 · Movement resolved', expect.anything());
     expect(warning).toHaveBeenCalledWith('You missed a phase (1 of 3)', expect.anything());
     await expect

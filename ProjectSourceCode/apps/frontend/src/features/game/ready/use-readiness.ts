@@ -11,13 +11,14 @@ import { useGameSocket } from '../socket/context';
 
 /**
  * Stands in for a phase's readiness until the server sends the player's own: who must act changes
- * from phase to phase, so nothing about the last one carries over. Matched by identity.
+ * from phase to phase, so nothing about the last one carries over. Recognised by its impossible
+ * count, not by identity, since the query cache copies values it stores.
  */
 export const PENDING_READINESS: ReadinessStatus = {
   affected: false,
   ready: false,
   readyCount: 0,
-  affectedCount: 0,
+  affectedCount: -1,
   graceActive: false,
   skipGraceVotes: 0,
   graceEndsAt: null,
@@ -81,7 +82,7 @@ export function useReadiness(gameId: string, phase: Phase | undefined): Readines
     }
   }
 
-  const status = phase?.readiness === PENDING_READINESS ? undefined : phase?.readiness;
+  const status = phase && !isPending(phase.readiness) ? phase.readiness : undefined;
   return {
     status,
     votedSkip: phase !== undefined && status !== undefined && voted === graceKey(phase.id, status),
@@ -108,10 +109,14 @@ export function patchReadiness(
 ): void {
   // A pending placeholder stays as it is; the refetch replacing it brings the counts too.
   queryClient.setQueryData<Phase>(currentPhaseQueryKey(gameId), (phase) =>
-    phase?.id === phaseId && phase.readiness !== PENDING_READINESS
+    phase?.id === phaseId && !isPending(phase.readiness)
       ? { ...phase, readiness: { ...phase.readiness, ...patch } }
       : phase,
   );
+}
+
+function isPending(readiness: ReadinessStatus): boolean {
+  return readiness.affectedCount === PENDING_READINESS.affectedCount;
 }
 
 function reportFailure(queryClient: QueryClient, gameId: string, error: unknown): void {

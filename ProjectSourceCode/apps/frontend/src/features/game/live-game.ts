@@ -34,7 +34,8 @@ export function useLiveGame(gameId: string) {
       }
       const key = currentPhaseQueryKey(gameId);
       const resolved = queryClient.getQueryData<Phase>(key);
-      if (nextPhase) {
+      // A refetch may already have brought the next phase, with the player's real readiness.
+      if (nextPhase && resolved?.id !== nextPhase.id) {
         // Readiness is per player and isn't in the event; the refetch brings the player's own.
         queryClient.setQueryData<Phase>(key, { ...nextPhase, readiness: PENDING_READINESS });
       }
