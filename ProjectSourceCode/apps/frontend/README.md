@@ -67,10 +67,10 @@ Tests run in a real Chromium instance via Vitest browser mode + Playwright. Conf
   Node (e.g. a future headless harness) and isn't used by the browser suite.
 
 End-to-end specs live in `e2e/` and run with Playwright Test against a running stack, not against mocks. Config:
-`playwright.config.ts`. Against `pnpm dev`, seed the user once, then run:
+`playwright.config.ts`. Against `pnpm dev`, seed the user and their active game once, then run:
 
 ```sh
-E2E_USER_PASSWORD=<16+ chars> pnpm --filter backend seed:scenario e2e-auth
+E2E_USER_PASSWORD=<16+ chars> pnpm --filter backend seed:scenario e2e-game
 E2E_PASSWORD=<same> pnpm --filter frontend e2e
 ```
 

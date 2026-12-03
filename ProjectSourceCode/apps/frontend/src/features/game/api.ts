@@ -1,18 +1,23 @@
 import {
   deleteGame as deleteGameRequest,
   type GameDetail,
+  getCurrentLegalOrders as getCurrentLegalOrdersRequest,
+  getCurrentOrders as getCurrentOrdersRequest,
   getCurrentPhase as getCurrentPhaseRequest,
   getGameById as getGameByIdRequest,
   getGameDmMessages as getGameDmMessagesRequest,
   getGameMessages as getGameMessagesRequest,
   getGamePlayers as getGamePlayersRequest,
   type Message,
+  type Order,
+  type OrderInput,
   type Phase,
   type Player,
   postGameDmMessage as postGameDmMessageRequest,
   postGameLeave as postGameLeaveRequest,
   postGameMessage as postGameMessageRequest,
   postGameStart as postGameStartRequest,
+  putPhaseOrders as putPhaseOrdersRequest,
 } from '@diplomacy/contracts';
 
 import { apiClient } from '../../api/client';
@@ -23,6 +28,23 @@ export function getGame(gameId: string, signal?: AbortSignal): Promise<GameDetai
 
 export function getCurrentPhase(gameId: string, signal?: AbortSignal): Promise<Phase> {
   return getCurrentPhaseRequest(gameId, { client: apiClient, signal });
+}
+
+export function getMyOrders(gameId: string, signal?: AbortSignal): Promise<Order[]> {
+  return getCurrentOrdersRequest(gameId, { client: apiClient, signal });
+}
+
+export async function getLegalOrders(gameId: string, signal?: AbortSignal): Promise<OrderInput[]> {
+  const response = await getCurrentLegalOrdersRequest(gameId, { client: apiClient, signal });
+  return response.orders;
+}
+
+export function saveOrders(
+  gameId: string,
+  phaseId: string,
+  orders: OrderInput[],
+): Promise<Order[]> {
+  return putPhaseOrdersRequest(gameId, phaseId, { orders }, { client: apiClient });
 }
 
 export function startGame(gameId: string): Promise<GameDetail> {

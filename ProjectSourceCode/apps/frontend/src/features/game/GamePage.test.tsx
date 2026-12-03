@@ -1,4 +1,4 @@
-import type { GameDetail, Phase } from '@diplomacy/contracts';
+import type { GameDetail, OrderInput, Phase } from '@diplomacy/contracts';
 import type { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
@@ -150,6 +150,34 @@ describe('GamePage', () => {
       nextPhase: next,
     });
     await expect.element(page.getByText('Fall 1901')).toBeVisible();
+  });
+
+  test('orders a unit by clicking it, then its target, and marks an order the server refuses', async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    mockBoard();
+    const server = mockOrders([
+      { action: 'hold', unit: 'par' },
+      { action: 'move', unit: 'par', to: 'bur' },
+      { action: 'move', unit: 'par', to: 'pic' },
+    ]);
+    await renderGame(game.id);
+    await page.getByRole('button', { name: 'Expand orders' }).click();
+    await expect.element(page.getByText('No order (holds)')).toBeVisible();
+
+    await clickProvince('par');
+    await page.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect.element(page.getByText('Click where the army in Paris moves.')).toBeVisible();
+    await clickProvince('bur');
+    await expect.element(page.getByText('moves to Burgundy')).toBeVisible();
+    await expect.poll(() => server.saved).toEqual([{ action: 'move', unit: 'par', to: 'bur' }]);
+
+    server.refuse('Paris may not hold.');
+    await clickProvince('par');
+    await page.getByRole('button', { name: 'Hold', exact: true }).click();
+    await expect.element(page.getByText('Not saved: Paris may not hold.').first()).toBeVisible();
   });
 
   test('sends everyone back to the lobby when the game is cancelled', async () => {
@@ -381,6 +409,10 @@ function mockBoard() {
       return HttpResponse.json({ messages: [] });
     }),
     http.get('/api/games/:gameId/phases/current', () => HttpResponse.json(phase)),
+    http.get('/api/games/:gameId/phases/current/orders', () => HttpResponse.json([])),
+    http.get('/api/games/:gameId/phases/current/legal-orders', () =>
+      HttpResponse.json({ orders: [] }),
+    ),
   );
   return {
     loaded,
@@ -388,4 +420,50 @@ function mockBoard() {
       phase = next;
     },
   };
+}
+
+/** Serves the player's legal orders, and keeps what they save unless told to refuse it. */
+function mockOrders(legal: OrderInput[]) {
+  let saved: OrderInput[] = [];
+  let refusal: string | undefined;
+  worker.use(
+    http.get('/api/games/:gameId/phases/current/legal-orders', () =>
+      HttpResponse.json({ orders: legal }),
+    ),
+    http.get('/api/games/:gameId/phases/current/orders', () =>
+      HttpResponse.json(saved.map((order) => ({ id: order.unit, order, result: null }))),
+    ),
+    http.put('/api/games/:gameId/phases/:phaseId/orders', async ({ request }) => {
+      const { orders } = (await request.json()) as { orders: OrderInput[] };
+      if (refusal) {
+        return HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Invalid orders',
+            status: 422,
+            problems: orders.map((_, index) => ({ index, reason: refusal })),
+          },
+          { status: 422 },
+        );
+      }
+      saved = orders;
+      return HttpResponse.json(orders.map((order) => ({ id: order.unit, order, result: null })));
+    }),
+  );
+  return {
+    get saved() {
+      return saved;
+    },
+    refuse(reason: string) {
+      refusal = reason;
+    },
+  };
+}
+
+function clickProvince(id: string) {
+  const province = document.getElementById(id)!;
+  const { left, top, width, height } = province.getBoundingClientRect();
+  const at = { clientX: left + width / 2, clientY: top + height / 2, bubbles: true };
+  province.dispatchEvent(new PointerEvent('pointerdown', at));
+  province.dispatchEvent(new MouseEvent('click', at));
 }

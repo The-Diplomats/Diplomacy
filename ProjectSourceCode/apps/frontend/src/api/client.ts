@@ -1,4 +1,4 @@
-import type { getAuthMe, ProblemDetails } from '@diplomacy/contracts';
+import type { getAuthMe, OrderProblem, ProblemDetails } from '@diplomacy/contracts';
 
 // Derived from a generated client fn so this file doesn't depend on Kubb.
 type Client = NonNullable<NonNullable<Parameters<typeof getAuthMe>[0]>['client']>;
@@ -9,13 +9,16 @@ export class ApiError extends Error {
   readonly status: number;
   readonly title?: string;
   readonly detail?: string;
+  /** Which of the submitted orders a 422 refused, and why. */
+  readonly problems?: OrderProblem[];
 
-  constructor(status: number, problem?: Partial<ProblemDetails>) {
+  constructor(status: number, problem?: Partial<ProblemDetails> & { problems?: OrderProblem[] }) {
     super(problem?.detail ?? problem?.title ?? `Request failed with status ${status}`);
     this.name = 'ApiError';
     this.status = status;
     this.title = problem?.title;
     this.detail = problem?.detail;
+    this.problems = Array.isArray(problem?.problems) ? problem.problems : undefined;
   }
 }
 
@@ -47,7 +50,7 @@ export const apiClient: Client = async (config) => {
       : await response.json().catch(() => undefined);
 
   if (!response.ok) {
-    throw new ApiError(response.status, body as Partial<ProblemDetails> | undefined);
+    throw new ApiError(response.status, body as ConstructorParameters<typeof ApiError>[1]);
   }
 
   return {
