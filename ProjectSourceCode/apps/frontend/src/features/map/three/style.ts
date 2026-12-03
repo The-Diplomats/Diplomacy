@@ -18,9 +18,9 @@ export const PIECE_FINISH: Record<Power, Finish> = {
 export const ENV_MAP_INTENSITY = 0.3;
 
 // Fleet length in map units; the army keeps its size relative to the fleet.
-export const PIECE_SCALE = 51 / 50.8;
+export const PIECE_SCALE = 68 / 50.8;
 
-export const CHIP = { radius: 15, height: 2.7, side: '#3b2d22' };
+export const CHIP = { radius: 20, height: 3.6, side: '#3b2d22' };
 
 export const LIGHTS = {
   key: { color: '#ffd9a8', intensity: 3.8, elevationDeg: 40 },

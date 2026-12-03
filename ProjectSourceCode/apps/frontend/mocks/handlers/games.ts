@@ -7,6 +7,7 @@ import type {
   Phase,
   Player,
   Power,
+  ReadinessStatus,
 } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 
@@ -27,6 +28,9 @@ const POWERS: Power[] = ['england', 'france', 'germany', 'austria', 'italy', 'ru
 
 /** Type this code into the lobby (or open /join/TREATY22) to try joining a private game. */
 const DEMO_INVITE_CODE = 'TREATY22';
+
+// Who has readied in each mock game's phase.
+const readyByGame = new Map<string, Set<string>>();
 
 const games: MockGame[] = [
   seedGame('Novice Ladder #12', ['ashwin', 'mira', 'tomas'], null),
@@ -131,8 +135,16 @@ export const gamesHandlers = [
     if (!entry.game.currentPhase) {
       return problem(404, 'Not Found', 'This game has no phase in progress.');
     }
-    return HttpResponse.json(openingPhase(entry, entry.game.currentPhase.deadlineAt));
+    return HttpResponse.json(openingPhase(entry, entry.game.currentPhase.deadlineAt, user.id));
   }),
+
+  // The other six seats never ready in the mocks, so grace never starts and there's nothing to skip.
+  http.post('/api/games/:gameId/phases/:phaseId/ready', ({ params }) =>
+    changeReady(String(params.gameId), true),
+  ),
+  http.delete('/api/games/:gameId/phases/:phaseId/ready', ({ params }) =>
+    changeReady(String(params.gameId), false),
+  ),
 
   // Legal orders need the adjudicator, which the mocks don't have, so mock games offer none.
   http.get('/api/games/:gameId/phases/current/orders', () => HttpResponse.json([])),
@@ -253,7 +265,7 @@ function start(entry: MockGame): void {
 }
 
 // Mock games never resolve a phase, so they stay on the opening board.
-function openingPhase(entry: MockGame, deadlineAt: string): Phase {
+function openingPhase(entry: MockGame, deadlineAt: string, viewerId: string): Phase {
   return {
     id: entry.game.currentPhase?.id ?? crypto.randomUUID(),
     gameId: entry.game.id,
@@ -261,15 +273,36 @@ function openingPhase(entry: MockGame, deadlineAt: string): Phase {
     deadlineAt,
     resolvedAt: null,
     boardState: openingBoard(),
-    readiness: {
-      affected: true,
-      ready: false,
-      readyCount: 0,
-      affectedCount: MAX_PLAYERS,
-      graceActive: false,
-      skipGraceVotes: 0,
-      graceEndsAt: null,
-    },
+    readiness: readiness(entry.game.id, viewerId),
+  };
+}
+
+function changeReady(gameId: string, ready: boolean) {
+  const user = currentMockUser();
+  const entry = games.find((candidate) => candidate.game.id === gameId);
+  if (!user || !entry || !isSeated(entry, user.id)) {
+    return problem(404, 'Not Found', 'Game not found.');
+  }
+  const readyUsers = readyByGame.get(gameId) ?? new Set<string>();
+  if (ready) {
+    readyUsers.add(user.id);
+  } else {
+    readyUsers.delete(user.id);
+  }
+  readyByGame.set(gameId, readyUsers);
+  return HttpResponse.json(readiness(gameId, user.id));
+}
+
+function readiness(gameId: string, viewerId: string): ReadinessStatus {
+  const readyUsers = readyByGame.get(gameId);
+  return {
+    affected: true,
+    ready: readyUsers?.has(viewerId) ?? false,
+    readyCount: readyUsers?.size ?? 0,
+    affectedCount: MAX_PLAYERS,
+    graceActive: false,
+    skipGraceVotes: 0,
+    graceEndsAt: null,
   };
 }
 

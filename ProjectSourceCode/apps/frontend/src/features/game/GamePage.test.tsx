@@ -180,6 +180,74 @@ describe('GamePage', () => {
     await expect.element(page.getByText('Not saved: Paris may not hold.').first()).toBeVisible();
   });
 
+  test('marks ready, counts down once everyone is, and votes to skip the wait', async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    const board = mockBoard();
+    const phase = makePhase({ readiness: { ...makePhase().readiness, affectedCount: 2 } });
+    board.setPhase(phase);
+    const graceEndsAt = new Date(Date.now() + 30_000).toISOString();
+    const grace = { readyCount: 2, affectedCount: 2, graceActive: true, graceEndsAt };
+    worker.use(
+      http.post('/api/games/:gameId/phases/:phaseId/ready', () =>
+        HttpResponse.json({ ...phase.readiness, ready: true, readyCount: 1 }),
+      ),
+      http.post('/api/games/:gameId/phases/:phaseId/skip-grace', () =>
+        HttpResponse.json({ ...phase.readiness, ...grace, ready: true, skipGraceVotes: 1 }),
+      ),
+    );
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+
+    const ready = page.getByRole('button', { name: /^Ready/ });
+    await ready.click();
+    await expect.element(ready).toHaveAttribute('aria-pressed', 'true');
+    fake.serverEmit('ready:changed', {
+      gameId: game.id,
+      phaseId: phase.id,
+      ...grace,
+      skipGraceVotes: 0,
+    });
+    await page.getByRole('button', { name: 'Skip wait 0/2' }).click();
+    // The vote's count arrives with the broadcast, not the response.
+    fake.serverEmit('skip-grace:changed', {
+      gameId: game.id,
+      phaseId: phase.id,
+      ...grace,
+      skipGraceVotes: 1,
+    });
+    await expect
+      .element(page.getByRole('button', { name: 'Voted to skip 1/2' }))
+      .toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('reloads the ready count when no broadcast can bring it', async () => {
+    const game = mockGame({
+      game: makeGame({ status: 'active', playerCount: 7 }),
+      players: [{ ...me, power: 'france' }],
+    });
+    const board = mockBoard();
+    const phase = makePhase({ readiness: { ...makePhase().readiness, affectedCount: 2 } });
+    board.setPhase(phase);
+    worker.use(
+      http.post('/api/games/:gameId/phases/:phaseId/ready', () => {
+        board.setPhase({ ...phase, readiness: { ...phase.readiness, ready: true, readyCount: 1 } });
+        return HttpResponse.json({ ...phase.readiness, ready: true, readyCount: 1 });
+      }),
+    );
+    const fake = createFakeSocket();
+    await renderGame(game.id, fake.socket);
+    await inRoom(fake, game.id);
+    fake.dropConnection();
+
+    await page.getByRole('button', { name: 'Ready 0/2' }).click();
+
+    await expect.element(page.getByRole('button', { name: 'Ready 1/2' })).toBeVisible();
+  });
+
   test('sends everyone back to the lobby when the game is cancelled', async () => {
     const game = mockGame({
       game: makeGame({ createdByUserId: host.userId, playerCount: 2 }),

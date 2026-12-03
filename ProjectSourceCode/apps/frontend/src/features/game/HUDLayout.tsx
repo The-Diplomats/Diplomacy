@@ -23,12 +23,15 @@ import { PowersPanel } from './hud/PowersPanel';
 import { ProvinceInfoPill } from './hud/ProvinceInfoPill';
 import { ProvincePopover } from './hud/ProvincePopover';
 import { UserMenu } from './hud/UserMenu';
+import { YourPowerBadge } from './hud/YourPowerBadge';
 import { ZoomControls } from './hud/ZoomControls';
 import { HUDSlot } from './HUDSlot';
 import { OrderActions } from './orders/OrderActions';
 import { PickPrompt } from './orders/PickPrompt';
 import { useOrderPicking } from './orders/use-order-picking';
 import { useOrders } from './orders/use-orders';
+import { ReadyBar } from './ready/ReadyBar';
+import { useReadiness } from './ready/use-readiness';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -63,6 +66,7 @@ export function HUDLayout() {
   const zoomPan = useZoomPan({ wheel: true, keyboard: true });
   const tilt = useTilt({ keyboard: true });
   const picking = useOrderPicking(orders, phaseId);
+  const readiness = useReadiness(gameId, active ? phase.data : undefined);
 
   const { click: pickTarget, start: startPick } = picking;
   const selectProvince = useCallback(
@@ -77,6 +81,7 @@ export function HUDLayout() {
   // A disabled query keeps its last data, so a game that has just ended would show it otherwise.
   const board = active ? phase.data?.boardState : undefined;
   const viewerPower = detail?.players.find((player) => player.userId === session?.id)?.power;
+  const graceActive = readiness.status?.graceActive ?? false;
   const drawnOrders = useMemo(
     () => (viewerPower ? orders.orders.map((order) => ({ order, power: viewerPower })) : []),
     [orders.orders, viewerPower],
@@ -139,7 +144,13 @@ export function HUDLayout() {
         <Themed className="absolute inset-0 pointer-events-none">
           <HUDSlot position="top-right">
             <div className="flex flex-row items-center gap-3">
-              <PhaseBadge board={board} deadlineAt={board && phase.data?.deadlineAt} />
+              {viewerPower && board && (
+                <YourPowerBadge power={viewerPower} onClick={() => setActivePower(viewerPower)} />
+              )}
+              <PhaseBadge
+                board={board}
+                deadlineAt={graceActive ? undefined : board && phase.data?.deadlineAt}
+              />
               <AppsDrawer />
               <UserMenu />
             </div>
@@ -212,6 +223,7 @@ export function HUDLayout() {
               size={timelineOpen ? 'lg' : 'sm'}
               floatHover={timelineOpen}
               board={board}
+              viewerPower={viewerPower ?? undefined}
             />
           </HUDSlot>
 
@@ -225,6 +237,14 @@ export function HUDLayout() {
               hover={hover}
               selectedProvinceId={selectedProvince?.id}
               board={board}
+            />
+            <ReadyBar
+              status={readiness.status}
+              saving={orders.saving}
+              votedSkip={readiness.votedSkip}
+              pending={readiness.pending}
+              onToggle={readiness.setReady}
+              onSkip={readiness.skipGrace}
             />
           </HUDSlot>
 
