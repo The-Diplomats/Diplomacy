@@ -14,6 +14,8 @@ import { useLayerToggles } from './hooks/useLayerToggles.ts';
 import type { Tilt } from './hooks/useTilt.ts';
 import type { ZoomPan } from './hooks/useZoomPan.ts';
 import { FlatPieces } from './layers/FlatPieces.tsx';
+import { type DrawnOrder, OrderArrows } from './layers/OrderArrows.tsx';
+import { TargetHighlights } from './layers/TargetHighlights.tsx';
 import { MapBoard } from './MapBoard.tsx';
 import { MapProvider } from './MapContext.tsx';
 import { piecePositions } from './positions.ts';
@@ -29,6 +31,9 @@ type Props = {
   selectedProvinceId?: string | null;
   tilt?: Tilt;
   board?: BoardState;
+  orders?: readonly DrawnOrder[];
+  /** Provinces to outline as places the player can click. */
+  targets?: ReadonlySet<string>;
 };
 
 export function MapCanvas({
@@ -38,6 +43,8 @@ export function MapCanvas({
   selectedProvinceId,
   tilt,
   board,
+  orders,
+  targets,
 }: Props) {
   const { data } = useMapData();
   const toggles = useLayerToggles();
@@ -166,6 +173,10 @@ export function MapCanvas({
                   onHoverLeave={handleHoverLeave}
                   onClickProvince={handleClick}
                 />
+                {targets && targets.size > 0 && <TargetHighlights provinces={targets} />}
+                {orders && orders.length > 0 && (
+                  <OrderArrows orders={orders} positions={positions} />
+                )}
                 {board && !showScene && <FlatPieces board={board} positions={positions} />}
               </MapProvider>
             </svg>

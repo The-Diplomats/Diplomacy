@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { Themed } from '../../components/Themed';
@@ -25,6 +25,10 @@ import { ProvincePopover } from './hud/ProvincePopover';
 import { UserMenu } from './hud/UserMenu';
 import { ZoomControls } from './hud/ZoomControls';
 import { HUDSlot } from './HUDSlot';
+import { OrderActions } from './orders/OrderActions';
+import { PickPrompt } from './orders/PickPrompt';
+import { useOrderPicking } from './orders/use-order-picking';
+import { useOrders } from './orders/use-orders';
 
 type PlayablePower = Exclude<Power, 'neutral' | 'water'>;
 
@@ -35,6 +39,8 @@ export function HUDLayout() {
   const status = detail?.game.status;
   const active = status === 'active';
   const phase = useCurrentPhase(gameId, active);
+  const phaseId = active ? phase.data?.id : undefined;
+  const orders = useOrders(gameId, phaseId);
 
   const [activePower, setActivePower] = useState<PlayablePower | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -56,15 +62,25 @@ export function HUDLayout() {
   const { total, byConversation, markRead } = useUnreadCounts(gameId, activeParticipantId);
   const zoomPan = useZoomPan({ wheel: true, keyboard: true });
   const tilt = useTilt({ keyboard: true });
+  const picking = useOrderPicking(orders, phaseId);
 
+  const { click: pickTarget, start: startPick } = picking;
   const selectProvince = useCallback(
-    (id: string) => setSelectedProvince({ id, ...lastClickRef.current }),
-    [],
+    (id: string) => {
+      if (!pickTarget(id)) {
+        setSelectedProvince({ id, ...lastClickRef.current });
+      }
+    },
+    [pickTarget],
   );
 
   // A disabled query keeps its last data, so a game that has just ended would show it otherwise.
   const board = active ? phase.data?.boardState : undefined;
   const viewerPower = detail?.players.find((player) => player.userId === session?.id)?.power;
+  const drawnOrders = useMemo(
+    () => (viewerPower ? orders.orders.map((order) => ({ order, power: viewerPower })) : []),
+    [orders.orders, viewerPower],
+  );
 
   function leaveConversation() {
     if (activeParticipantId !== undefined) {
@@ -117,6 +133,8 @@ export function HUDLayout() {
           selectedProvinceId={selectedProvince?.id ?? null}
           onSelectProvince={selectProvince}
           onHoverProvince={hover.set}
+          orders={drawnOrders}
+          targets={picking.targets}
         />
         <Themed className="absolute inset-0 pointer-events-none">
           <HUDSlot position="top-right">
@@ -150,12 +168,23 @@ export function HUDLayout() {
                 </button>
               </div>
             )}
+            {picking.pick && (
+              <PickPrompt
+                pick={picking.pick}
+                choices={picking.choices}
+                board={board}
+                onOrder={picking.finish}
+                onCancel={() => startPick(null)}
+              />
+            )}
           </HUDSlot>
 
           <HUDSlot position="left">
             <GamePanel
               expanded={gamePanelExpanded}
               onToggle={() => setGamePanelExpanded(!gamePanelExpanded)}
+              entry={orders}
+              board={board}
             />
           </HUDSlot>
 
@@ -217,14 +246,26 @@ export function HUDLayout() {
             />
           </HUDSlot>
 
-          {selectedProvince && (
+          {/* Hidden while a target is picked, so it doesn't cover the provinces to click. */}
+          {selectedProvince && !picking.pick && (
             <ProvincePopover
               provinceId={selectedProvince.id}
               board={board}
               x={selectedProvince.x}
               y={selectedProvince.y}
-              onClose={() => setSelectedProvince(null)}
-            />
+              onClose={() => {
+                startPick(null);
+                setSelectedProvince(null);
+              }}
+            >
+              <OrderActions
+                provinceId={selectedProvince.id}
+                board={board}
+                entry={orders}
+                onPick={startPick}
+                onOrder={picking.finish}
+              />
+            </ProvincePopover>
           )}
 
           {chatOpen && (

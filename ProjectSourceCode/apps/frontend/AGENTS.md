@@ -52,6 +52,14 @@ When in doubt, read `src/components/ui/` for the actual component shape.
   dropped the array shorthand — always pass a filters object.) Every per-game query key starts with `['games', id]` so
   that one call covers the game, its players and its chat.
 
+## Orders
+
+- **The command card only offers legal orders**, from `GET .../phases/current/legal-orders`; nothing is validated
+  client-side. Targets are picked on the map (`orders/targeting.ts`, pure), with the province card hidden while picking.
+- **Each order saves as it is given.** `useOrders` PUTs the whole set, with mutations serialized by `scope` so saves
+  land in order. A 422 marks the refused rows from `problems[].index`; a 409 means the phase moved on, so the game
+  refetches.
+
 ## Realtime
 
 - **One socket per game page.** `GameSocketProvider` (`features/game/socket/`) owns it: it connects only for seated
@@ -176,8 +184,9 @@ When in doubt, read `src/components/ui/` for the actual component shape.
 - **E2E specs live in `e2e/`** (Playwright Test, `*.spec.ts`) and run against a real stack, never MSW. Sign in through
   the UI or API with the seeded `e2e-auth` user (`signIn` in `e2e/env.ts`); specs that need someone else's game use its
   second player, `hostCredentials()`, which prod doesn't have, so those specs can't be `@smoke`; build heavier world
-  state with a backend scenario. Tag a spec `@smoke` only if it is safe against prod: anything it creates, it deletes
-  before it ends (create, assert, delete).
+  state with a backend scenario. Order specs play France in the `e2e-game` scenario's active game and put back any order
+  they give, since every run shares that game. Tag a spec `@smoke` only if it is safe against prod: anything it creates,
+  it deletes before it ends (create, assert, delete).
 
 ## What not to do
 

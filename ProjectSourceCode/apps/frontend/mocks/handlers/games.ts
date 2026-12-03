@@ -134,6 +134,12 @@ export const gamesHandlers = [
     return HttpResponse.json(openingPhase(entry, entry.game.currentPhase.deadlineAt));
   }),
 
+  // Legal orders need the adjudicator, which the mocks don't have, so mock games offer none.
+  http.get('/api/games/:gameId/phases/current/orders', () => HttpResponse.json([])),
+  http.get('/api/games/:gameId/phases/current/legal-orders', () =>
+    HttpResponse.json({ orders: [] }),
+  ),
+
   http.post('/api/games/:gameId/join', ({ params }) => {
     const user = currentMockUser();
     if (!user) {

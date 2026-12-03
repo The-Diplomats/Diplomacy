@@ -286,14 +286,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter frontend exec playwright install --with-deps chromium
 
-      - name: Seed the E2E user
+      - name: Seed the E2E users and game
         if: inputs.e2e == 'full'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
         run: |
           pnpm --filter "backend..." build
-          pnpm --filter backend seed:scenario e2e-auth
+          pnpm --filter backend seed:scenario e2e-game
       - name: E2E
         if: inputs.e2e == 'full'
         env:

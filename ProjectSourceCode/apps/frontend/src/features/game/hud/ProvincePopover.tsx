@@ -1,10 +1,10 @@
 import type { BoardState } from '@diplomacy/contracts';
-import { ArrowRight, Hand, HandMetal, Ship, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import { FLAG_URL } from '../../../assets/flags';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
-import { Separator } from '../../../components/ui/separator';
 import { POWER_COLORS } from '../../map/powers';
 import { POWER_NAMES, type ProvinceFacts, provinceFacts } from '../names';
 
@@ -14,9 +14,11 @@ type Props = {
   x: number;
   y: number;
   onClose: () => void;
+  /** What the player can do here, under the province's details. */
+  children?: ReactNode;
 };
 
-export function ProvincePopover({ provinceId, board, x, y, onClose }: Props) {
+export function ProvincePopover({ provinceId, board, x, y, onClose, children }: Props) {
   const facts = provinceFacts(provinceId, board);
   const owner = facts?.owner ?? null;
   const flag = owner ? FLAG_URL[owner] : null;
@@ -67,27 +69,9 @@ export function ProvincePopover({ provinceId, board, x, y, onClose }: Props) {
             <X />
           </Button>
         </div>
-        <Separator />
-        <div className="grid grid-cols-4 gap-1 p-2">
-          <ActionButton icon={<ArrowRight />} label="Move" />
-          <ActionButton icon={<Hand />} label="Hold" />
-          <ActionButton icon={<HandMetal />} label="Support" />
-          <ActionButton icon={<Ship />} label="Convoy" />
-        </div>
+        {children}
       </Card>
     </div>
-  );
-}
-
-function ActionButton({ icon, label }: { icon: React.ReactNode; label: string }) {
-  return (
-    <button
-      type="button"
-      className="flex flex-col items-center gap-1 rounded-md px-2 py-2 text-xs font-medium text-foreground transition hover:bg-accent"
-    >
-      <span className="[&_svg]:h-4 [&_svg]:w-4">{icon}</span>
-      <span>{label}</span>
-    </button>
   );
 }
 

@@ -91,7 +91,8 @@ jobs:
       - if: steps.filter.outputs.app == 'true'
         run: pnpm --filter @diplomacy/db migrate
       - if: steps.filter.outputs.app == 'true'
-        run: pnpm --filter backend seed:scenario e2e-auth
+        # The e2e users plus an active game for the order specs.
+        run: pnpm --filter backend seed:scenario e2e-game
 
       # The built SPA calls /api, which vite preview proxies to the backend as in local dev.
       - name: Start backend
