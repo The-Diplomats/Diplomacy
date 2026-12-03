@@ -104,7 +104,7 @@ describe('phase clock', () => {
     await others.at(-1)?.post(`/games/${gameId}/phases/${phase.id}/ready`);
     const graced = await armedJobs(phase.id);
     expect(graced).toEqual([{ id: `grace-${phase.id}-1`, gen: 1, delay: expect.any(Number) }]);
-    expect(GRACE_PERIOD_MS - (graced[0]?.delay ?? 0)).toBeLessThan(5_000);
+    expect(Math.abs(GRACE_PERIOD_MS - (graced[0]?.delay ?? 0))).toBeLessThan(5_000);
     const inGrace = await currentPhase(gameId);
     expect(inGrace.schedulerGen).toBe(1);
     // The job and the stored end agree on when grace closes.

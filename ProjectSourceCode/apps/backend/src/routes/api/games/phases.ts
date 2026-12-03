@@ -12,7 +12,7 @@ import { readinessStatusFor } from '@diplomacy/queues';
 import { type Request, type Response, Router } from 'express';
 
 import { type Failure, problem } from '../../../http/problem.js';
-import { db } from '../../../services/db.js';
+import { db, withTransaction } from '../../../services/db.js';
 import { currentSummary, NOT_FOUND, toBoardBody, toOrderBody } from './phase-body.js';
 
 const NO_PHASE: Failure = { status: 404, detail: 'This game has no phase in progress.' };
@@ -30,12 +30,21 @@ phasesRouter.get(
       return problem(res, 401, 'Not logged in.');
     }
     const { gameId } = req.params;
-    const seat = await db.players.findByUserInGame({ gameId, userId: user.id });
-    const phase = seat ? await db.phases.findCurrent(gameId) : null;
-    if (!seat || !phase) {
-      return problem(res, 404, (seat ? NO_PHASE : NOT_FOUND).detail);
+    // One snapshot, so the grace end on the phase row matches the readiness rows it's shown with.
+    const current = await withTransaction(
+      async (transaction) => {
+        const seat = await transaction.players.findByUserInGame({ gameId, userId: user.id });
+        const phase = seat ? await transaction.phases.findCurrent(gameId) : null;
+        return seat && phase
+          ? { seat, phase, summary: await currentSummary(transaction, phase) }
+          : { seat, phase: null };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+    if (!current.phase) {
+      return problem(res, 404, (current.seat ? NO_PHASE : NOT_FOUND).detail);
     }
-    const summary = await currentSummary(db, phase);
+    const { seat, phase, summary } = current;
     return res.json({
       id: phase.id,
       gameId: phase.gameId,
