@@ -8,7 +8,11 @@ export interface SavedOrder {
   readonly result: OrderRow['result'];
 }
 
-// Both methods return orders sorted by unit, so a save and a later read list them the same way.
+export interface PlayerOrder extends SavedOrder {
+  readonly playerId: string;
+}
+
+// Every method returns orders sorted by unit, so a save and a later read list them the same way.
 export interface OrderRepository {
   /** Replaces everything the player ordered this phase with `submitted`. */
   replaceForPlayer(input: {
@@ -19,6 +23,9 @@ export interface OrderRepository {
   }): Promise<SavedOrder[]>;
 
   listForPlayer(input: { phaseId: string; playerId: string }): Promise<SavedOrder[]>;
+
+  /** Every player's orders in the phase. */
+  listForPhase(phaseId: string): Promise<PlayerOrder[]>;
 }
 
 export function createOrderRepository(db: DbExecutor): OrderRepository {
@@ -53,14 +60,23 @@ export function createOrderRepository(db: DbExecutor): OrderRepository {
         .where(and(eq(orders.phaseId, phaseId), eq(orders.playerId, playerId)));
       return byUnit(rows);
     },
+
+    async listForPhase(phaseId) {
+      const rows = await db.select().from(orders).where(eq(orders.phaseId, phaseId));
+      return sortedByUnit(rows).map((row) => ({ ...toSavedOrder(row), playerId: row.playerId }));
+    },
   };
 }
 
-// Sorted in code rather than SQL so both methods agree regardless of the database collation.
 function byUnit(rows: readonly OrderRow[]): SavedOrder[] {
-  return [...rows]
-    .sort((first, second) => (first.unit < second.unit ? -1 : first.unit > second.unit ? 1 : 0))
-    .map(toSavedOrder);
+  return sortedByUnit(rows).map(toSavedOrder);
+}
+
+// Sorted in code rather than SQL so every method agrees regardless of the database collation.
+function sortedByUnit(rows: readonly OrderRow[]): OrderRow[] {
+  return [...rows].sort((first, second) =>
+    first.unit < second.unit ? -1 : first.unit > second.unit ? 1 : 0,
+  );
 }
 
 function toSavedOrder(row: OrderRow): SavedOrder {

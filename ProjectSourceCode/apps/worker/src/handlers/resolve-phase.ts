@@ -249,7 +249,12 @@ async function resolveLocked(
     // Ending the game leaves it with no open phase, so nothing can be ordered or scheduled.
     await transaction
       .update(games)
-      .set({ status: ended.status, winnerPower: ended.winnerPower, finishedAt: now })
+      .set({
+        status: ended.status,
+        winnerPower: ended.winnerPower,
+        finishedAt: now,
+        finalBoardState: resolution.nextBoard,
+      })
       .where(eq(games.id, game.id));
     return {
       kind: 'resolved',

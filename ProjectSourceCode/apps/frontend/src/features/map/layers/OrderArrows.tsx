@@ -1,4 +1,5 @@
-import type { OrderInput, Power } from '@diplomacy/contracts';
+import type { OrderInput, OrderResult, Power } from '@diplomacy/contracts';
+import type { ReactNode } from 'react';
 
 import type { PiecePositions, Point } from '../positions.ts';
 import { PIECE_FINISH } from '../three/style.ts';
@@ -8,8 +9,12 @@ const OUTLINE = '#fff8e8';
 const HEAD_LENGTH = 14;
 const HEAD_WIDTH = 12;
 const HOLD_RADIUS = 22;
+const FAILED_OPACITY = 0.55;
+const CROSS_SIZE = 9;
+const CROSS_COLOR = '#b91c1c';
 
-export type DrawnOrder = { order: OrderInput; power: Power };
+// `result` is set for a resolved phase's orders; one that failed is drawn faded and crossed out.
+export type DrawnOrder = { order: OrderInput; power: Power; result?: OrderResult | null };
 
 type Props = {
   orders: readonly DrawnOrder[];
@@ -24,67 +29,102 @@ export function OrderArrows({ orders, positions }: Props) {
 
   return (
     <g pointerEvents="none">
-      {orders.map(({ order, power }) => {
-        const color = PIECE_FINISH[power].color;
+      {orders.map(({ order, power, result }) => {
         // A retreating unit lies at its dislodged spot.
         const from =
           order.action === 'retreat' ? placement(order.unit)?.dislodged : spot(order.unit);
-        if (!from) {
+        const drawn = from && drawOrder(order, from, PIECE_FINISH[power].color, spot);
+        if (!drawn) {
           return null;
         }
-        const key = `${order.unit}-${order.action}`;
-        switch (order.action) {
-          case 'move':
-          case 'retreat': {
-            const to = spot(order.to);
-            return to && <Arrow key={key} from={from} to={to} color={color} />;
-          }
-          case 'support':
-          case 'convoy': {
-            // Points at the middle of the move it helps, or at the unit it holds in place.
-            const helped = order.action === 'support' ? order.supported : order.army;
-            const helpedFrom = spot(helped);
-            const target = order.to ? spot(order.to) : undefined;
-            const end =
-              helpedFrom && target ? midpoint(helpedFrom, target) : (helpedFrom ?? undefined);
-            return (
-              end && (
-                <Arrow
-                  key={key}
-                  from={from}
-                  to={end}
-                  color={color}
-                  dash={order.action === 'support' ? '10 6' : '2 7'}
-                  head={order.action === 'support' && order.to !== undefined}
-                />
-              )
-            );
-          }
-          case 'hold':
-            return (
-              <g key={key}>
-                <circle
-                  cx={from.x}
-                  cy={from.y}
-                  r={HOLD_RADIUS}
-                  fill="none"
-                  stroke={OUTLINE}
-                  strokeWidth={WIDTH + 3}
-                />
-                <circle
-                  cx={from.x}
-                  cy={from.y}
-                  r={HOLD_RADIUS}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth={WIDTH}
-                />
-              </g>
-            );
-          default:
-            return null;
-        }
+        const failed = result !== undefined && result !== null && result !== 'success';
+        return (
+          <g key={`${order.unit}-${order.action}`}>
+            <g opacity={failed ? FAILED_OPACITY : 1}>{drawn.shape}</g>
+            {failed && <Cross at={drawn.end} />}
+          </g>
+        );
       })}
+    </g>
+  );
+}
+
+function drawOrder(
+  order: OrderInput,
+  from: Point,
+  color: string,
+  spot: (location: string) => Point | undefined,
+): { shape: ReactNode; end: Point } | null {
+  switch (order.action) {
+    case 'move':
+    case 'retreat': {
+      const to = spot(order.to);
+      return to ? { shape: <Arrow from={from} to={to} color={color} />, end: to } : null;
+    }
+    case 'support':
+    case 'convoy': {
+      // Points at the middle of the move it helps, or at the unit it holds in place.
+      const helped = order.action === 'support' ? order.supported : order.army;
+      const helpedFrom = spot(helped);
+      const target = order.to ? spot(order.to) : undefined;
+      const end = helpedFrom && target ? midpoint(helpedFrom, target) : helpedFrom;
+      return end
+        ? {
+            shape: (
+              <Arrow
+                from={from}
+                to={end}
+                color={color}
+                dash={order.action === 'support' ? '10 6' : '2 7'}
+                head={order.action === 'support' && order.to !== undefined}
+              />
+            ),
+            end,
+          }
+        : null;
+    }
+    case 'hold':
+      return {
+        shape: (
+          <>
+            <circle
+              cx={from.x}
+              cy={from.y}
+              r={HOLD_RADIUS}
+              fill="none"
+              stroke={OUTLINE}
+              strokeWidth={WIDTH + 3}
+            />
+            <circle
+              cx={from.x}
+              cy={from.y}
+              r={HOLD_RADIUS}
+              fill="none"
+              stroke={color}
+              strokeWidth={WIDTH}
+            />
+          </>
+        ),
+        end: from,
+      };
+    default:
+      return null;
+  }
+}
+
+function Cross({ at }: { at: Point }) {
+  const strokes = [
+    [at.x - CROSS_SIZE, at.y - CROSS_SIZE, at.x + CROSS_SIZE, at.y + CROSS_SIZE],
+    [at.x - CROSS_SIZE, at.y + CROSS_SIZE, at.x + CROSS_SIZE, at.y - CROSS_SIZE],
+  ] as const;
+  return (
+    <g strokeLinecap="round">
+      {strokes.map(([x1, y1, x2, y2]) => (
+        <g key={`${x1},${y1}`}>
+          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={OUTLINE} strokeWidth={WIDTH + 3} />
+          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={CROSS_COLOR} strokeWidth={WIDTH} />
+        </g>
+      ))}
     </g>
   );
 }

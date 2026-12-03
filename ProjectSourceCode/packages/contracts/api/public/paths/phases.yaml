@@ -1,4 +1,83 @@
 paths:
+  /games/{gameId}/phases:
+    get:
+      operationId: getGamePhases
+      tags:
+        - Phases
+      summary: List a game's resolved phases
+      description:
+        One page of the game's resolved phases, newest first, for players in the game. Pass the previous page's
+        `nextCursor` as `cursor` for the next page.
+      parameters:
+        - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/Limit
+        - $ref: ../components/parameters/common.yaml#/Cursor
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/phases.yaml#/PhaseHistoryList
+        '400':
+          description: Malformed cursor
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: The game isn't one the caller plays in
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
+
+  /games/{gameId}/phases/{phaseId}:
+    get:
+      operationId: getResolvedPhase
+      tags:
+        - Phases
+      summary: Get a resolved phase with every power's orders
+      description: Orders stay hidden until their phase resolves, so the phase in progress is refused.
+      parameters:
+        - $ref: ../components/parameters/common.yaml#/GameId
+        - $ref: ../components/parameters/common.yaml#/PhaseId
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/phases.yaml#/ResolvedPhase
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '404':
+          description: The game isn't one the caller plays in, or the phase isn't one of its phases
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '409':
+          description: The phase hasn't resolved yet
+          content:
+            application/json:
+              schema:
+                $ref: ../components/schemas/common.yaml#/ProblemDetails
+        '429':
+          $ref: ../components/responses/common.yaml#/RateLimited
+
   /games/{gameId}/phases/current:
     get:
       operationId: getCurrentPhase

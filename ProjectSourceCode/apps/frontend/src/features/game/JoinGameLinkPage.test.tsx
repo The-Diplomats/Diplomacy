@@ -1,9 +1,16 @@
-import type { GameDetail } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 
-import { makeGame, makePlayer, problemResponse, signedIn, testUser, worker } from '../../test/msw';
+import {
+  makeDetail,
+  makeGame,
+  makePlayer,
+  problemResponse,
+  signedIn,
+  testUser,
+  worker,
+} from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { JoinGameLinkPage } from './JoinGameLinkPage';
 
@@ -55,9 +62,9 @@ function renderLink(gameId: string) {
   });
 }
 
-function serveGame(detail: GameDetail) {
+function serveGame(detail: Parameters<typeof makeDetail>[0]) {
   worker.use(
     signedIn(),
-    http.get('/api/games/:gameId', () => HttpResponse.json(detail)),
+    http.get('/api/games/:gameId', () => HttpResponse.json(makeDetail(detail))),
   );
 }

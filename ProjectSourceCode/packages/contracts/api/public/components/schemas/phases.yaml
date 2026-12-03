@@ -311,6 +311,97 @@ PhaseSummary:
     - phaseType
     - deadlineAt
 
+PhaseHistoryEntry:
+  type: object
+  additionalProperties: false
+  description: A phase that has resolved, without its board or orders.
+  properties:
+    id:
+      type: string
+      format: uuid
+    year:
+      type: integer
+      minimum: 1901
+    season:
+      $ref: '#/Season'
+    phaseType:
+      $ref: '#/PhaseType'
+    resolvedAt:
+      type: string
+      format: date-time
+  required:
+    - id
+    - year
+    - season
+    - phaseType
+    - resolvedAt
+
+PhaseHistoryList:
+  type: object
+  additionalProperties: false
+  properties:
+    phases:
+      type: array
+      items:
+        $ref: '#/PhaseHistoryEntry'
+    nextCursor:
+      oneOf:
+        - type: string
+        - type: 'null'
+  required:
+    - phases
+    - nextCursor
+
+PhaseOrder:
+  type: object
+  additionalProperties: false
+  description: One order a power gave in a resolved phase, with how it fared.
+  properties:
+    power:
+      $ref: './common.yaml#/Power'
+    order:
+      $ref: '#/OrderInput'
+    result:
+      description: Null for an order the adjudicator had no outcome for.
+      oneOf:
+        - $ref: '#/OrderResult'
+        - type: 'null'
+  required:
+    - power
+    - order
+    - result
+
+ResolvedPhase:
+  type: object
+  additionalProperties: false
+  description: A resolved phase as it was played, with every power's orders, defaults included.
+  properties:
+    id:
+      type: string
+      format: uuid
+    gameId:
+      type: string
+      format: uuid
+    phaseType:
+      $ref: '#/PhaseType'
+    resolvedAt:
+      type: string
+      format: date-time
+    boardState:
+      description: The board the orders were given on, before they resolved.
+      $ref: '#/BoardState'
+    orders:
+      type: array
+      items:
+        $ref: '#/PhaseOrder'
+  required:
+    - id
+    - gameId
+    - phaseType
+    - resolvedAt
+    - boardState
+    - orders
+
 OrderResult:
   type: string
   enum:

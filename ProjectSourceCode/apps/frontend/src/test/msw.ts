@@ -1,4 +1,4 @@
-import type { Game, Phase, Player, User } from '@diplomacy/contracts';
+import type { Game, GameDetail, Phase, Player, User } from '@diplomacy/contracts';
 import { http, HttpResponse } from 'msw';
 import { setupWorker } from 'msw/browser';
 
@@ -19,6 +19,13 @@ export function signedIn(user: User = testUser) {
 
 export function problemResponse(status: number, detail: string) {
   return HttpResponse.json({ type: 'about:blank', title: 'Error', status, detail }, { status });
+}
+
+/** A game's detail as the server sends it; `finalBoard` is null unless the game has ended. */
+export function makeDetail(
+  detail: Omit<GameDetail, 'finalBoard'> & Partial<Pick<GameDetail, 'finalBoard'>>,
+): GameDetail {
+  return { finalBoard: null, ...detail };
 }
 
 export function makePlayer(overrides: Partial<Player> = {}): Player {

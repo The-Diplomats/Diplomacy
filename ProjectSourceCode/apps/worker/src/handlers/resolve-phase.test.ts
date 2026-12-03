@@ -241,6 +241,8 @@ describe('resolve-phase', () => {
     const [ended] = await db.select().from(games).where(eq(games.id, game.gameId));
     expect(ended).toMatchObject({ status: 'abandoned', winnerPower: null });
     expect(ended?.finishedAt).not.toBeNull();
+    // Spring 1901's moves resolved into the board the game ended on, which is Fall 1901's.
+    expect(ended?.finalBoardState).toMatchObject({ year: 1901, season: 'fall' });
     expect(await openPhase(game)).toBeUndefined();
     expect(eventsNamed('cd:changed')).toEqual([
       { gameId: game.gameId, playerId: seatOf(game, 'england'), afkCounter: 3, locked: true },
@@ -258,6 +260,12 @@ describe('resolve-phase', () => {
 
     const [finished] = await db.select().from(games).where(eq(games.id, game.gameId));
     expect(finished).toMatchObject({ status: 'finished', winnerPower: 'germany' });
+    // No phase row holds the board the game ended on, so the game keeps it.
+    expect(
+      Object.values(finished?.finalBoardState?.supplyCenters ?? {}).filter(
+        (owner) => owner === 'germany',
+      ),
+    ).toHaveLength(18);
     expect(await openPhase(game)).toBeUndefined();
     expect(eventsNamed('game:ended')).toEqual([
       { gameId: game.gameId, status: 'finished', winnerPower: 'germany' },

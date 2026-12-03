@@ -146,6 +146,9 @@ export const gamesHandlers = [
     changeReady(String(params.gameId), false),
   ),
 
+  // Mock games never resolve a phase, so they have no history.
+  http.get('/api/games/:gameId/phases', () => HttpResponse.json({ phases: [], nextCursor: null })),
+
   // Legal orders need the adjudicator, which the mocks don't have, so mock games offer none.
   http.get('/api/games/:gameId/phases/current/orders', () => HttpResponse.json([])),
   http.get('/api/games/:gameId/phases/current/legal-orders', () =>
@@ -315,7 +318,8 @@ function toGame(entry: MockGame, viewerId: string): Game {
 }
 
 function toDetail(entry: MockGame, viewerId: string): GameDetail {
-  return { game: toGame(entry, viewerId), players: entry.players };
+  // Mock games never end, so there's never a final board.
+  return { game: toGame(entry, viewerId), players: entry.players, finalBoard: null };
 }
 
 function isSeated(entry: MockGame, userId: string): boolean {

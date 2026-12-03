@@ -8,11 +8,14 @@ import {
   getGameById as getGameByIdRequest,
   getGameDmMessages as getGameDmMessagesRequest,
   getGameMessages as getGameMessagesRequest,
+  getGamePhases as getGamePhasesRequest,
   getGamePlayers as getGamePlayersRequest,
+  getResolvedPhase as getResolvedPhaseRequest,
   type Message,
   type Order,
   type OrderInput,
   type Phase,
+  type PhaseHistoryList,
   type Player,
   postGameDmMessage as postGameDmMessageRequest,
   postGameLeave as postGameLeaveRequest,
@@ -22,6 +25,7 @@ import {
   postPhaseSkipGrace as postPhaseSkipGraceRequest,
   putPhaseOrders as putPhaseOrdersRequest,
   type ReadinessStatus,
+  type ResolvedPhase,
 } from '@diplomacy/contracts';
 
 import { apiClient } from '../../api/client';
@@ -32,6 +36,22 @@ export function getGame(gameId: string, signal?: AbortSignal): Promise<GameDetai
 
 export function getCurrentPhase(gameId: string, signal?: AbortSignal): Promise<Phase> {
   return getCurrentPhaseRequest(gameId, { client: apiClient, signal });
+}
+
+export function getPhaseHistory(
+  gameId: string,
+  params: { limit: number; cursor?: string },
+  signal?: AbortSignal,
+): Promise<PhaseHistoryList> {
+  return getGamePhasesRequest(gameId, params, { client: apiClient, signal });
+}
+
+export function getResolvedPhase(
+  gameId: string,
+  phaseId: string,
+  signal?: AbortSignal,
+): Promise<ResolvedPhase> {
+  return getResolvedPhaseRequest(gameId, phaseId, { client: apiClient, signal });
 }
 
 export function getMyOrders(gameId: string, signal?: AbortSignal): Promise<Order[]> {
