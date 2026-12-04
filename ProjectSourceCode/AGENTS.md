@@ -60,6 +60,9 @@ The spec at `packages/contracts/api/public/openapi.yaml` is **the** API contract
 
 - **One framework across the monorepo.** No Mocha, no Jest.
 - **Integration tests hit a real Postgres** via `DATABASE_URL`. See `apps/backend/src/test/db.ts` for the setup helpers.
+  Run them with `pnpm test:integration`, which brings up `docker-compose.test.yaml` (a throwaway Postgres and Redis on
+  ports 5433 and 6380), migrates, runs the backend and worker tests and tears it down, so the dev database never fills
+  with test rows. CI keeps its own service containers.
 - **Per-test unique data** via `makeTestCredentials()` + friends. Don't share rows between tests. Don't truncate between
   runs — rows accumulate; CI uses ephemeral Postgres.
 - **E2E scenarios live in `apps/backend/src/scripts/scenarios/`** and are invoked via

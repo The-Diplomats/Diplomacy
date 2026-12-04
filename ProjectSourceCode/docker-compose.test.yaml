@@ -1,0 +1,32 @@
+# Throwaway Postgres and Redis for the backend and worker tests, apart from the dev stack: its own
+# project name and ports, data held in memory, and nothing left once it stops. `pnpm
+# test:integration` starts it, migrates, runs the tests and tears it down.
+name: diplomacy-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: diplomacy
+      POSTGRES_PASSWORD: diplomacy
+      POSTGRES_DB: diplomacy
+    tmpfs:
+      - /var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:5433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U diplomacy -d diplomacy']
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '127.0.0.1:6380:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 15
