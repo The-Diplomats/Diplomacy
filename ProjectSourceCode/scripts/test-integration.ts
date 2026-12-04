@@ -17,11 +17,17 @@ const TEST_ENV = {
 const PNPM_ENTRY = process.env.npm_execpath;
 
 let active: ChildProcess | undefined;
+let tearingDown = false;
 
 // Ctrl+C reaches the running step as well; this process waits for it to stop, then tears down.
 process.on('SIGINT', () => {});
-// A SIGTERM goes to this process alone, so it's passed on to stop the step the same way.
-process.on('SIGTERM', () => active?.kill('SIGTERM'));
+// A SIGTERM goes to this process alone, so it's passed on to stop the step the same way, but not
+// to the teardown, which it would cut short.
+process.on('SIGTERM', () => {
+  if (!tearingDown) {
+    active?.kill('SIGTERM');
+  }
+});
 
 let status: number | undefined;
 try {
@@ -41,6 +47,7 @@ try {
     { allowFailure: true },
   );
 } finally {
+  tearingDown = true;
   const teardown = await run('docker', [...COMPOSE, 'down', '--volumes'], { allowFailure: true });
   if (teardown !== 0) {
     console.error('Tearing down docker-compose.test.yaml failed; check `docker ps`.');
