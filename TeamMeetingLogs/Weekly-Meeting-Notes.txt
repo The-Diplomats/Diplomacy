@@ -1,0 +1,98 @@
+Diplomacy Group Project – Meeting Notes
+Course: CSCI 3308 – Software Development Methods
+Meeting Type: Weekly TA Review
+
+Date: November 16, 2026
+Completed this week
+Rez - Built off of other member's stuff to ensure cohesion for everyone else's commits and to make it work with Microsoft
+Justin - Reworked contracts and added in routes for the API to complete game board functionality
+Brynne - Created third party authentication end to end so that it shows up for sign in and register
+Deven - "Chat works like a chat" and are persistent and can be tested now
+Nathan - Added database tables for phases, player order, readiness tracking, and AI memory. Added test cases for those features
+
+Moving forward:
+Rez - finish adjudicator and set up azure deployment pipeline
+Justin - Finish connections for board game to backend
+Brynne - Add feature to report bad actors
+Deven - Finish individual to individual chat
+Nathan - Connect everything to the data bases and ensure full functionality of backend.
+
+
+Date: November 9, 2026
+Note: Automation made two releases
+
+Completed this week:
+Rez - Completed board updates, looked into other AI options, and added email verification to registration page.
+Deven - Chat messages sends locally database work is in progress.
+Brynne - Login and registration flow work from end to end.
+Nathan - Databases configured for users and players, integration with chat messages and further tables pending.
+Justin - Began work on OpenAPI contract for game board, implementation to be completed.
+
+Moving forward:
+Inclusion of AI LLM, Gemini Flash (free tier)
+Setting up cloud environments
+Chats finalization
+Frontend game states move from start to finish
+
+Major Blockers:
+Interdependent parts are slowing progress, notably the database infrastructure and the adjudicator need to be completed before the game can really be completed, though base functionality still seems achievable.
+
+
+Date: November 2, 2026
+Scaffolding and project/repo frame is almost complete.
+Game board map is underway.
+Registration and login pages functional, tweaks still needed.
+Fledgling chat page functionality.
+
+Assignments this week:
+Deven - public and private chat, LLM integration
+Rez - Scaffolding and frontend design
+Justin - Frontend and map design
+Brynne - login and registration pages, other miscellaneous backend functionality
+Nathan - Database
+
+
+
+Date: October 26, 2026
+1. Team Contributions
+- All team members have completed their first commit.
+- One member created the initial repository, PR template, and Discord notifications.
+- A team member began working on the registration page.
+- Each member explained their initial contributions to the TA.
+
+2. Weekly Grading Criteria
+GitHub
+- All completed functionality must be pushed to GitHub.
+- Ready-to-integrate features should be merged into the main branch.
+- Pull requests and merge conflicts should be resolved before each weekly meeting.
+Functionality
+- The team must demonstrate working functionality during future meetings.
+- A team member should be prepared to share their screen and demonstrate the application.
+Project Board
+- The next lab will cover creating and maintaining a project board.
+- Starting next week, the team is expected to have an updated project board tracking tasks and progress.
+Release Notes
+- Release notes should document major changes to the repository.
+- They should summarize new functionality, updates, and improvements.
+- Release notes are expected for each weekly review.
+Meeting Minutes
+- Meeting notes must be recorded for every meeting.
+
+3. Individual Grading
+Each team member will be evaluated on:
+- Attendance at the weekly TA meeting.
+- Completing at least three commits by next week's meeting.
+
+4. Action Items
+Task	Responsible	Deadline
+Upload today's meeting minutes	Meeting note-taker
+Complete at least 3 commits per person	All members	Next meeting
+Push completed functionality to GitHub	All members	Before next meeting
+Resolve PRs and merge conflicts	Team	Before next meeting
+Create and update project board	Team	Next week
+Prepare release notes	Team	Next meeting
+Prepare functionality demonstration	Team	Next meeting
+
+5. Additional Information
+- Detailed grading criteria are available on the course project page.
+- The TA expects the team to be prepared with the required materials before every weekly meeting.

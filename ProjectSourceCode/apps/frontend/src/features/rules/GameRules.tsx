@@ -56,6 +56,20 @@ export default function GameRules() {
               The first player to control 18 supply centers wins. Players may also agree to a draw.
             </p>
           </section>
+
+          <section className="rounded-lg border border-border bg-card p-6">
+            <h2 className="mb-3 text-2xl font-semibold">Want More Details?</h2>
+            <p>
+              That was just a very brief overview. Read the full rules at{' '}
+              <a
+                className="text-blue-500"
+                target="_blank"
+                href="https://media.wizards.com/2015/downloads/ah/diplomacy_rules.pdf"
+              >
+                Wizards of the Coast
+              </a>
+            </p>
+          </section>
         </div>
 
         <footer className="mt-10 text-center">
