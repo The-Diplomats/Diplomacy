@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.1](https://github.com/The-Diplomats/Diplomacy/compare/diplomacy-v1.5.0...diplomacy-v1.5.1) (2026-12-05)
+
+
+### Documentation
+
+* update rules page and weekly meeting minutes ([#177](https://github.com/The-Diplomats/Diplomacy/issues/177)) ([799b61c](https://github.com/The-Diplomats/Diplomacy/commit/799b61c5b69068b8326eea4da4c02a85eef59734))
+
+
+### Miscellaneous
+
+* **deps:** bump cross-spawn ([#169](https://github.com/The-Diplomats/Diplomacy/issues/169)) ([716fd4c](https://github.com/The-Diplomats/Diplomacy/commit/716fd4c04886ab597c4f29f2869195cf4bd904ae))
+* testing files ([#175](https://github.com/The-Diplomats/Diplomacy/issues/175)) ([307a255](https://github.com/The-Diplomats/Diplomacy/commit/307a25549743b2249a80d3328380770a01646c67))
+
 ## [1.5.0](https://github.com/The-Diplomats/Diplomacy/compare/diplomacy-v1.4.0...diplomacy-v1.5.0) (2026-12-03)
 
 
